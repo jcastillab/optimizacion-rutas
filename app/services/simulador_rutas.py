@@ -16,6 +16,7 @@ Supuestos:
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass
 
@@ -87,7 +88,7 @@ def construir_rutas(
     def km_de(ruta: list[int]) -> float:
         clave = tuple(ruta)
         if clave not in memo_km:
-            tramos = sum(haversine_km(coords[a], coords[b]) for a, b in zip(ruta, ruta[1:]))
+            tramos = sum(haversine_km(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
             memo_km[clave] = tramos + haversine_km(coords[ruta[-1]], destino)
         return memo_km[clave]
 
@@ -125,7 +126,7 @@ def construir_rutas_voraz(
     libres = {p for p in c if p not in sin}
 
     def km(r):
-        return (sum(haversine_km(c[a], c[b]) for a, b in zip(r, r[1:]))
+        return (sum(haversine_km(c[a], c[b]) for a, b in itertools.pairwise(r))
                 + haversine_km(c[r[-1]], destino))
 
     rutas = []

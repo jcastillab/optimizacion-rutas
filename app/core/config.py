@@ -57,10 +57,6 @@ class Settings(BaseSettings):
     processed_dir: Path = PROJECT_ROOT / "data" / "processed"
     reconciliation_report: Path = PROJECT_ROOT / "data" / "reporte_reconciliacion.md"
 
-    # Radio máximo (metros) para considerar dos paradas "geográficamente
-    # compatibles" al consolidar rutas en el optimizador.
-    max_desvio_metros: float = 1200.0
-
     # Distancia (km) a la mediana de la ruta a partir de la cual una parada se
     # considera coordenada atípica (error de captura) y se excluye del recorrido.
     umbral_atipico_km: float = 30.0

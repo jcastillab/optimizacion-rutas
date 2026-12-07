@@ -1,9 +1,9 @@
 """Cruza las fincas del mapa "Locaciones Sunshine Bouquet Colombia" (KML)
 con las paradas de ``datos/rutas y paradas con posicion.xlsx``.
 
-Genera:
-    datos/diccionario_fincas.json   -> nombre de finca del KML <-> clave normalizada
-    datos/cruce_rutas_fincas.xlsx   -> hojas: paradas_vs_fincas, fincas, diccionario
+Genera (en data/cruce/; datos/ es de insumos crudos y no se escribe):
+    data/cruce/diccionario_fincas.json   -> nombre de finca del KML <-> clave normalizada
+    data/cruce/cruce_rutas_fincas.xlsx   -> hojas: paradas_vs_fincas, fincas, diccionario
 
 Criterio de cruce:
     1. COORD: finca de punto más cercana a <= umbral_cruce_metros (config).
@@ -274,7 +274,9 @@ def main() -> None:
     paradas = leer_paradas(EXCEL_PARADAS)
     cruce = cruzar(paradas, fincas, diccionario)
 
-    (DATOS / "diccionario_fincas.json").write_text(
+    salida = settings.processed_dir.parent / "cruce"
+    salida.mkdir(parents=True, exist_ok=True)
+    (salida / "diccionario_fincas.json").write_text(
         json.dumps(
             {"aliases_manuales": ALIAS_MANUALES, "claves": diccionario},
             ensure_ascii=False,
@@ -282,7 +284,7 @@ def main() -> None:
         ),
         encoding="utf-8",
     )
-    escribir_libro(DATOS / "cruce_rutas_fincas.xlsx", fincas, cruce, diccionario)
+    escribir_libro(salida / "cruce_rutas_fincas.xlsx", fincas, cruce, diccionario)
 
     print(f"Fincas KML: {len(fincas)} ({sum(f['tipo'] == 'PUNTO' for f in fincas)} puntos)")
     print(f"Paradas: {len(paradas)}")

@@ -1,4 +1,5 @@
-import math
+
+import itertools
 
 import pandas as pd
 import pytest
@@ -26,7 +27,7 @@ def _dem(filas):
 
 def _km_total(dem, ruta, destino):
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
-    tramos = list(zip(ruta, ruta[1:]))
+    tramos = list(itertools.pairwise(ruta))
     km = sum(haversine_km(coords[a], coords[b]) for a, b in tramos)
     return km + haversine_km(coords[ruta[-1]], destino)
 
@@ -175,7 +176,6 @@ def test_voraz_es_determinista():
 
 
 def test_simular_heuristica_elige_la_de_menor_costo_por_finca():
-    dem = _dem_voraz()
     empleados = pd.DataFrame({"parada_id": [i for i in range(1, 13) for _ in range(7)],
                               "cod_nivel2": [86] * 84})
     paradas = pd.DataFrame({"parada_id": list(range(1, 13)), "nombre": ["x"] * 12,

@@ -1,9 +1,11 @@
 """Genera mapas locales (Leaflet) de las rutas y las fincas del KML.
 
 Uso:
-    python scripts/mapa_rutas.py                  -> datos/mapa_rutas.html (todas)
-    python scripts/mapa_rutas.py --ruta "PAPIROS" -> datos/mapa_ruta_ejemplo.html
+    python scripts/mapa_rutas.py                  -> data/mapa_rutas_excel.html (todas)
+    python scripts/mapa_rutas.py --ruta "PAPIROS" -> data/mapa_ruta_ejemplo.html
     python scripts/mapa_rutas.py --ruta ""        -> la ruta con más paradas
+
+Las salidas van a ``data/`` (regenerable); ``datos/`` es de insumos crudos y no se escribe.
 
 La secuencia de cada ruta es el orden de aparición de sus filas en
 ``datos/rutas y paradas con posicion.xlsx``. Reutiliza el cruce de
@@ -29,8 +31,11 @@ from cruce_fincas import (
     leer_paradas,
 )
 
+from app.core.config import settings
+
 KML = DATOS / "fincas_sunshine.kml"
-SALIDA = DATOS / "mapa_rutas.html"
+SALIDA_DIR = settings.processed_dir.parent  # data/
+SALIDA = SALIDA_DIR / "mapa_rutas_excel.html"  # build_map.py ya usa data/mapa_rutas.html
 PALETA = [
     "#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#42d4f4",
     "#f032e6", "#bfef45", "#469990", "#9a6324", "#800000", "#000075",
@@ -360,7 +365,8 @@ def generar_ejemplo(rutas: list[dict], fincas: list[dict], nombre: str | None) -
         .replace("__NPARADAS__", str(len(ruta["paradas"])))
         .replace("__FINCA__", finca_nombre or "sin finca cruzada")
     )
-    salida = DATOS / "mapa_ruta_ejemplo.html"
+    salida = SALIDA_DIR / "mapa_ruta_ejemplo.html"
+    salida.parent.mkdir(parents=True, exist_ok=True)
     salida.write_text(html, encoding="utf-8")
     print(f"Ruta: {ruta['ruta']} ({ruta['nivel2']})")
     print(f"Paradas: {len(ruta['paradas'])}")
@@ -404,6 +410,7 @@ def main() -> None:
             for f in fincas if f["tipo"] == "POLIGONO"
         ],
     }
+    SALIDA.parent.mkdir(parents=True, exist_ok=True)
     SALIDA.write_text(
         HTML.replace("__DATOS__", json.dumps(datos, ensure_ascii=False)),
         encoding="utf-8",

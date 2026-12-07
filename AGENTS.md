@@ -25,8 +25,8 @@ un reporte de reconciliación.
    fuente no lo traen; si algún día lo traen, es "leakage": va como columna de
    evaluación, nunca como insumo del optimizador).
 5. **Todo parámetro vive en `app/core/config.py`**, nunca hardcodeado.
-   Deuda conocida: `max_desvio_metros` está en config pero ningún código lo lee
-   (se usará en la fusión de paraderos del plan).
+   Toda opción de config debe tener un uso real: sin uso, se borra y se
+   reintroduce junto con el código que la lea.
 6. **FESTIVO sale solo del archivo de posiciones y no usa `ALIAS_RUTAS`**
    (el alias es para cruzar LABORAL con el maestro y buscar coordenadas). La
    fuente repite el mismo conjunto de paradas en varias rutas FDS de un
@@ -40,7 +40,12 @@ un reporte de reconciliación.
    `tipo_tarifa = FESTIVOS` (como FACATATIVA(R1) FDS), y el nombre debe
    coincidir con el de las paradas (el alias `MSOQUERA` está en normalize.py).
 7. **Los insumos crudos (`datos/`, Excel/KML) no se editan a mano ni se
-   versionan**; `data/` es salida regenerable del ETL.
+   versionan** y ningún script escribe en `datos/`. `data/` tampoco se versiona
+   y casi todo es salida regenerable, con tres excepciones que NO se regeneran:
+   `data/app.db` (usuarios, auditoría y corridas: se respalda, no se borra),
+   `data/cobertura/` (análisis hecho a mano) y `data/demo/` (material local de
+   presentaciones). Los datos contienen cédulas y nombres: nunca se suben a git
+   (`.gitignore` cubre `datos/`, `data/`, `*.xlsx`, `*.kml`, `*.zip`, `*.db`).
 8. **Toda mejora o modificación deja una entrada en `docs/BITACORA.md`**
    (plantilla al inicio del archivo): qué se hizo, por qué (y alternativas
    descartadas), archivos tocados, impacto (datos, contrato, esquema),
@@ -113,10 +118,16 @@ app/services/        distancia, orden de paradas, recorrido, simulador, importar
 app/api/ db/ ...     API FastAPI, modelos SQLAlchemy, migraciones, schemas, repositorios
 frontend/            Angular (standalone, sin librerías de UI)
 docs/                CONTRATO_API.md
-scripts/             CLIs: run_etl, build_map, simular_rutas, crear_admin, iniciar_app
+scripts/             CLIs: run_etl, build_map, mapa_rutas, cruce_fincas, simular_rutas,
+                     comparar_metodos, evaluar_baseline, crear_admin, iniciar_app
 tests/               pytest (tests/web = API con base SQLite temporal)
-datos/               Insumos crudos (no versionado)
-data/                Salidas generadas (no versionado)
+datos/               Insumos crudos, no versionado: maestro y posiciones (.xlsx), fincas
+                     (.kml) y orden_paradas.xlsx (plantilla para anotar el orden real
+                     de paradas; solo para evaluar, regla 4)
+data/                No versionado. Regenerable: processed/ (run_etl), reporte_reconciliacion.md,
+                     simulador/, cruce/ (cruce_fincas), mapa_rutas.html (build_map),
+                     mapa_rutas_excel.html y mapa_ruta_ejemplo.html (mapa_rutas).
+                     No regenerable: app.db, cobertura/, demo/
 manual/              Manuales para personas (skill estilo-documentacion)
 ```
 
@@ -149,13 +160,8 @@ cd frontend; npm install; npm run build; cd ..
 .\venv\Scripts\python.exe scripts\iniciar_app.py
 # Desarrollo del frontend con recarga (proxy de /api al backend): cd frontend; npm start
 
-# Presentación (HTML autocontenido en docs/) desde data/demo/*.json (API sobre una base de
-# demo, nunca la real) y pantallazos con marcas (requiere Chromium de Playwright):
-.\venv\Scripts\python.exe scripts\generar_presentacion.py
-.\venv\Scripts\python.exe scripts\capturar_demo.py <carpeta> [--base http://127.0.0.1:8765]
-
-# Mapa de rutas y fincas del KML (orden de aparición en el Excel):
-.\venv\Scripts\python.exe scripts\mapa_rutas.py [--ruta "PAPIROS"]
+# Mapa de rutas y fincas del KML (orden de aparición en el Excel) -> data/mapa_rutas_excel.html:
+.\venv\Scripts\python.exe scripts\mapa_rutas.py [--ruta "ESC FACA(PAPIROS)"]  # nombre exacto: "PAPIROS" coincide con varias
 ```
 
 ## Cómo validar un cambio

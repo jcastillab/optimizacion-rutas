@@ -172,15 +172,13 @@ Contrato completo: `docs/CONTRATO_API.md` (manda sobre el código).
 |---|---|---|
 | `run_etl.py` | Corre el ETL completo | `app/etl/*` |
 | `build_map.py` | Mapa interactivo de recorridos | `recorrido.py` |
-| `mapa_rutas.py` | Mapas Leaflet de rutas y fincas del KML (orden del Excel) | lectura directa de `datos/` |
+| `mapa_rutas.py` | Mapas Leaflet de rutas y fincas del KML (orden del Excel); salida en `data/mapa_rutas_excel.html` | lectura directa de `datos/` |
 | `evaluar_baseline.py` | Heurística vs. original vs. óptimo, con gap % | `baseline_orden.py` |
 | `simular_rutas.py` | Simulación de rutas nuevas, salida en `data/simulador/` | `simulador_rutas.py` |
 | `comparar_metodos.py` | Compara voraz, Clarke-Wright y MILP por finca | `simulador_rutas`, `optimizador_milp` |
 | `cruce_fincas.py` | Cruza paraderos con fincas del KML (300 m y similitud de nombre 0,85) | `config` (`umbral_cruce_metros`, `umbral_cruce_nombre`) |
 | `crear_admin.py` | Crea el primer administrador (no hay usuario por defecto) | `seguridad`, `repository` |
 | `iniciar_app.py` | Levanta la app en `http://127.0.0.1:8000` | `api/main.py` |
-| `capturar_demo.py` | Pantallazos para la presentación (Playwright) sobre una base de demo | app corriendo |
-| `generar_presentacion.py` | Genera `docs/presentacion_primera_version.html` desde `data/demo/*.json` | — |
 
 ### 4.9 `frontend/` — Angular
 
@@ -227,7 +225,7 @@ Conexión con la API: las páginas usan los servicios de `core/`, que llaman a `
 
 ## 6. Deudas y puntos a aclarar
 
-- En `config.py` no se usa `max_desvio_metros`. Los `milp_*` ya los lee `construir_rutas_milp` (un argumento explícito gana a la config).
+- Los `milp_*` de `config.py` los lee `construir_rutas_milp` (un argumento explícito gana a la config).
 - Limitador de login en memoria: no sirve con varios procesos.
 - Migraciones propias y mínimas (`migraciones.py`), no Alembic: sin autogeneración, cada cambio de esquema se escribe a mano en SQL. Para otro motor que no sea SQLite no hay migraciones (solo `create_all`).
 - Regla de duplicados (`regla_duplicados`) cambia el costo hasta 5,4 %: falta decidir cómo contar personas con varias asignaciones.

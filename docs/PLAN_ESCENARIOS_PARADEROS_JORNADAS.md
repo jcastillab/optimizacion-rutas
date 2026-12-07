@@ -16,7 +16,7 @@ el checkout no tenía `venv` ni `datos/`.
 |---|---|---|---|
 | C1 | Cualquier columna nueva rompe `data/app.db`: no hay migraciones y `verificar_esquema` aborta el arranque si falta una columna. Los 4 requerimientos necesitan columnas nuevas. | `app/db/esquema.py` | Antes de todo, Alembic o migraciones idempotentes con `ALTER TABLE`, con copia previa de la base. |
 | C2 | `milp_tiempo_limite_s`, `milp_semillas` y `milp_vecinos` están en config pero nadie los lee (hay 60, 200 y 6 fijos). Rompe la regla 5. `tests/web/test_revision.py:344` solo comprueba los valores por defecto. | `optimizador_milp.py:134-143`, `config.py:41-43` | Conectarlos y probar que cambiar el valor cambia el comportamiento. |
-| C3 | `max_desvio_metros` (1200 m) no se usa. | `config.py:62` | Usarlo en la fusión de paraderos (2.1); revisar si 1200 m caminando es razonable. |
+| C3 | `max_desvio_metros` (1200 m) no se usaba; se borró de config en la limpieza (BIT-008). | `config.py` | Reintroducirlo con su uso real en la fusión de paraderos (2.1); revisar si 1200 m caminando es razonable. |
 | C4 | La deuda de `UMBRAL_METROS`/`UMBRAL_NOMBRE` en `cruce_fincas.py` está desactualizada: el script ya lee `settings.umbral_cruce_*`. | `AGENTS.md:26`, `docs/INFORME_CODIGO.md:229` | Corregir la documentación. |
 | C5 | El docstring de `_banco_candidatas` quedó después de `max_km = ...`; Python no lo toma como docstring. | `optimizador_milp.py:28-29` | Moverlo. |
 | C6 | El diagnóstico del solver vive en un atributo de función global (`_resolver.diagnostico`): no es seguro con hilos y no se devuelve al llamador. | `optimizador_milp.py:125` | Devolverlo como parte del resultado. |

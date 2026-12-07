@@ -220,3 +220,14 @@ def test_smoke_datos_reales_festivo():
         assert len(representantes) == 1, (grupo, representantes)
         # al menos todas menos una aparecen como duplicadas
         assert sum(vid[b] in dup for b in bases) >= len(bases) - 1, grupo
+
+
+# --- reporte reproducible: el orden de las variantes listadas no depende del hash de Python ---
+
+def test_reporte_lista_las_variantes_fuera_del_catalogo_en_orden_estable(monkeypatch):
+    monkeypatch.setattr(settings, "rutas_festivo_ocultas", [])
+    nombres = ["ZETA", "ALFA", "OMEGA", "BETA", "KAPPA", "DELTA", "SIGMA", "GAMMA"]
+    tablas = construir_tablas(_datos([(f"{n}(R1) FDS", "A") for n in nombres]))
+    (aviso,) = [i for i in tablas.issues if "NO están en el catálogo" in i]
+    posiciones = [aviso.index(f"{n}(R1)") for n in sorted(nombres)]
+    assert posiciones == sorted(posiciones)

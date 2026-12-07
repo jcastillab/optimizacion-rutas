@@ -169,7 +169,7 @@ def construir_tablas(datos: DatosCrudos) -> TablasProcesadas:
     if solo_en_tarifa_o_posiciones:
         nombres = {
             rutas_base.set_index("ruta_base_id")["nombre"].get(b): t
-            for b, t in solo_en_tarifa_o_posiciones
+            for b, t in sorted(solo_en_tarifa_o_posiciones)  # set: sin orden fijo entre ejecuciones
         }
         issues.append(
             "Variantes de ruta (base, tipo_dia) que NO están en el catálogo "
@@ -184,9 +184,7 @@ def construir_tablas(datos: DatosCrudos) -> TablasProcesadas:
     paradas_aproximadas: list[str] = []
     paradas_otra_ruta: list[str] = []
 
-    for base_id, tipo_dia in variante_id_de:
-        variante_id = variante_id_de[(base_id, tipo_dia)]
-
+    for (base_id, tipo_dia), variante_id in variante_id_de.items():
         if tipo_dia == "LABORAL":
             # El archivo de posiciones suele traer las coordenadas de una
             # ruta bajo su variante " FDS" aunque la parada también exista
@@ -331,11 +329,6 @@ def construir_tablas(datos: DatosCrudos) -> TablasProcesadas:
     for row in rp.itertuples():
         cat_por_nombre.setdefault((row.ruta_base_norm, row.parada_norm), row)
 
-    parada_id_por_route_stop = {
-        (r["route_id_origen"], r["ruta_variante_id"]): r["parada_id"]
-        for r in paradas_rows
-        if r["route_id_origen"] is not None
-    }
     parada_id_por_origen = {
         (r["route_id_origen"], r["stop_id_origen"]): r["parada_id"]
         for r in paradas_rows

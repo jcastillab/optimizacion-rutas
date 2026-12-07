@@ -22,6 +22,124 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-010 · 2026-12-07 · Descompresión de `datos.zip`, organización de `datos/` y `data/` y verificación con datos reales
+- **Tipo:** datos (organización) + corrección
+- **Requerimiento / tarea:** pedido del usuario: descomprimir el zip, organizar las carpetas para el flujo de
+  trabajo y eliminar el zip.
+- **Qué se hizo:**
+  - `datos/` (insumos): `fincas_sunshine.kml`, `info de rutas a 19-09-2026.xlsx`,
+    `rutas y paradas con posicion.xlsx` y `orden_paradas.xlsx` (plantilla manual, solo evaluación, regla 4).
+  - `data/`: `app.db` (+`-shm`/`-wal`), `cobertura/`, `cruce/`, `demo/`, `processed/` (7 CSV),
+    `reporte_reconciliacion.md`, `simulador/` (3 CSV), `mapa_rutas.html`, `mapa_rutas_excel.html`,
+    `mapa_ruta_ejemplo.html`. Se omitió `node_modules` de `demo/` (regenerable, no es parte del flujo).
+  - Se comprobó el CRC de los 136 archivos extraídos en su destino final y solo entonces se borró `datos.zip`.
+  - `scripts/cruce_fincas.py` escribía junto al script; ahora escribe en `data/cruce/` (crea la carpeta).
+  - `app/etl/build_tables.py`: el reporte de reconciliación listaba las variantes fuera del catálogo
+    iterando un `set`, así que el orden cambiaba entre ejecuciones; ahora va ordenado. Prueba nueva
+    `test_reporte_lista_las_variantes_fuera_del_catalogo_en_orden_estable`.
+  - `AGENTS.md`: regla 7 (qué de `data/` no se regenera), estructura de `datos/` y `data/`, scripts, y el
+    ejemplo de `mapa_rutas.py` con el nombre exacto (`"PAPIROS"` coincide con varias rutas y sale con error).
+- **Por qué:** el flujo necesita insumos reales para validar; `data/app.db` es dato vivo de la app, no salida
+  regenerable, y la regla anterior («`data/` es regenerable») era engañosa.
+- **Archivos tocados:** `AGENTS.md`, `app/etl/build_tables.py`, `scripts/cruce_fincas.py`,
+  `tests/test_build_tables_festivo.py`, `docs/BITACORA.md`.
+- **Impacto:** sin cambios de contrato ni de esquema. El reporte solo cambia en el orden de ítems.
+- **Verificación con datos reales:** el ETL regenera exactamente los 7 CSV del zip; el simulador da el mismo
+  resultado (costo total 6.361.000); `run_etl`, `build_map`, `mapa_rutas`, `cruce_fincas`, `simular_rutas` y
+  `evaluar_baseline` terminan en 0; reporte idéntico con tres `PYTHONHASHSEED`; suite 307 pasadas, 0 omitidas.
+- **Horas:** estimadas — · reales ~2
+- **Pendientes / riesgos:** `data/app.db` no se regenera: respaldarla antes de probar migraciones. La nota de
+  cobertura de AGENTS.md («72 filas») contradice `data/cobertura/` (764 personas) y se corrige al integrar.
+  El reporte indexa por nombre de ruta: si un nombre existiera en LABORAL y FESTIVO, una variante se ocultaría
+  (no ocurre con los datos actuales).
+- **Commit:** pendiente.
+
+### BIT-009 · 2026-12-07 · Revisión de `datos.zip` y protección de datos personales
+- **Tipo:** datos (análisis) + infraestructura
+- **Requerimiento / tarea:** pedido del usuario: revisar la data disponible y decir si se puede avanzar.
+- **Qué se hizo:** se extrajo `datos.zip` en una carpeta aislada fuera del proyecto (ruta temporal de la
+  sesión, no dentro del repo) y se analizó con Python aislado (`-I`). Se añadió `*.zip` a `.gitignore`.
+- **Hallazgos (cifras comprobadas sobre los archivos):**
+  - Contenido: `datos/` (4 Excel, KML, diccionario) y `data/` (salidas del ETL y del simulador, `app.db`,
+    material de presentaciones con `node_modules`). Sin rutas peligrosas en el zip.
+  - **Nueva hoja `Asistencia_14-18`** en el maestro: 2.763 filas, 5 días (14 a 18 sep 2026), 558 personas,
+    solo YARUMO (cod 86). Trae `nombre_turno`, `hora_inicio` y `hora_fin`; la marcación del reloj es solo de
+    entrada. Salidas: 11:30/12:00 (turno madrugada, entrada 02:00), 13:30/14:00 (base) y 15:30/16:45
+    (extendida). La salida base varía por día (14:00 lun/mar/vie, 13:30 mié/jue); la extendida aparece lun a
+    jue (60-76 personas/día) y no el viernes. 454 de las 491 filas de YARUMO tienen turno; las 767 de
+    LAURELES y PAPIROS no tienen asistencia.
+  - Maestro: 1.258 filas, 1.160 personas únicas; solo 476 filas tienen ruta en el catálogo
+    (`Rutas_y_Paradas`, 18 rutas); el ETL carga 473 (35,8 %), como ya se sabía.
+  - `data/cobertura/paraderos_a_resolver.csv`: 170 combinaciones ruta/paradero con 764 personas que el
+    ETL deja fuera; 169 tienen coordenada por nombre de paradero en otra ruta (759 personas por nombre en
+    otra ruta, 4 con ruta y paradero) y 1 sin coordenada. Comprobación de plausibilidad: mediana 1,8 km al
+    centro del municipio de la ruta; solo 8 paraderos (18 personas) a más de 12 km, uno claramente erróneo
+    (PUENTE CARTAGENITA, 93 km, 5 personas); 13 personas de la ruta `LAPUNTA` sin referencia de municipio.
+    Esto contradice la nota de AGENTS.md («un mapeo de nombres solo recupera 72 filas»): hay que revisarla
+    cuando se integre esta cobertura.
+  - `orden_paradas.xlsx` es una plantilla para anotar el orden real: 1.228 filas, ninguna llena.
+  - Tarifas: 19 filas (solo 1 FESTIVOS), sin recargo por hora extra ni unidad de la tarifa.
+  - KML: 139 elementos (70 puntos, 69 polígonos); incluye Yarumo, Laureles y Papiros.
+  - `app.db` del zip: `user_version` 0, 415 personas, 72 paraderos, 4 corridas, 3 fincas, 1 administrador
+    activo; probada sobre una copia: `preparar_base` la sella en versión 1 sin tocar datos (BIT-007).
+- **Por qué `*.zip` en `.gitignore`:** el zip contiene nombres y cédulas de 1.160 personas; `git add -A`
+  lo habría incluido en el siguiente commit.
+- **Archivos tocados:** `.gitignore`, `docs/BITACORA.md`. Nada se copió al proyecto (`datos/` y `data/`
+  siguen sin existir aquí).
+- **Impacto:** ninguno en código ni resultados.
+- **Verificación:** lectura directa de cada archivo; `git check-ignore` confirma que `datos.zip` se ignora.
+- **Horas:** estimadas — · reales ~1
+- **Pendientes / riesgos:** ver las preguntas abiertas del plan; falta decidir si se descomprime en
+  `datos/` y `data/` del proyecto y qué hacer con las 764 personas con paraderos resueltos por nombre.
+- **Commit:** pendiente.
+
+### BIT-008 · 2026-12-07 · Limpieza del proyecto: código muerto, dependencias, scripts y documentos
+- **Tipo:** refactor / limpieza
+- **Requerimiento / tarea:** pedido del usuario: «dejar una sola versión funcional», revisar bases de
+  datos, scripts y documentación, y dejar solo lo que funciona.
+- **Qué se hizo:**
+  - Lint: los 10 avisos de `ruff` que arrastraba el proyecto (`zip(x, x[1:])` → `itertools.pairwise`,
+    una variable y un import sin usar, un bucle sobre diccionario) y 4 de orden de imports. `ruff`
+    queda limpio en `app`, `scripts` y `tests`.
+  - Código muerto: `parada_id_por_route_stop` en `build_tables.py` (se calculaba y no se leía) y la
+    opción `max_desvio_metros` de config (sin uso; se reintroduce en 2.1 junto con su código).
+  - Dependencias sin uso, comprobado con grep y con los tests tras desinstalarlas: `folium`,
+    `python-multipart` (no hay formularios ni subidas) y `pillow`; y `playwright` al retirar sus scripts.
+  - `scripts/mapa_rutas.py` escribía sus salidas en `datos/` (carpeta de insumos crudos, contra la regla 7)
+    y su archivo `mapa_rutas.html` chocaba en nombre con el de `build_map.py`. Ahora escribe en `data/`
+    como `mapa_rutas_excel.html` y `mapa_ruta_ejemplo.html`.
+  - Por decisión del usuario: se sacaron de git (siguen en disco) `presentacion_avances.pptx` y
+    `presentacion_gerencia.pptx` (`.gitignore` ya ignoraba `*.pptx` y nada los referenciaba); se
+    eliminaron `docs/presentacion_primera_version.html`, `scripts/generar_presentacion.py` y
+    `scripts/capturar_demo.py` (no eran reproducibles: dependían de `data/demo/*.json`, no versionado) y
+    los dos `manual/*.fuente.html` (el `.html` es exactamente la fuente con el logo incrustado).
+  - Documentación (`AGENTS.md`, `INFORME_CODIGO.md`, plan) actualizada para no citar nada de lo retirado.
+- **Por qué:** cada archivo o dependencia sin uso es mantenimiento y confusión: dos mapas con el mismo
+  nombre, scripts que no se pueden correr desde el repo, tres copias de cada manual, librerías
+  instaladas sin importarse. Todo lo retirado sigue en el historial de git.
+- **Revisado y dejado igual:** no existe ninguna base de datos que limpiar (ni `data/app.db` ni otra
+  versionada; la única `.db` es la caché de Angular, ignorada). El esquema queda gobernado por las
+  migraciones (BIT-007). Los dos scripts de mapas se conservan: `build_map.py` dibuja el recorrido
+  calculado del ETL y `mapa_rutas.py` el orden del Excel con las fincas del KML. Los 3 scripts sin
+  `--help` (`run_etl`, `build_map`, `cruce_fincas`) ejecutan directamente al invocarlos.
+  Las 4 páginas que un análisis simple marcaba como «sin importar» se cargan con `import()` en las rutas.
+- **Archivos tocados:** `app/etl/build_tables.py`, `app/core/config.py`, `app/services/{distancia,optimizador_milp,simulador_rutas}.py`,
+  `scripts/mapa_rutas.py`, `tests/test_{simulador_rutas,optimizador_milp}.py`, `requirements.txt`,
+  `requirements-dev.txt`, `AGENTS.md`, `docs/INFORME_CODIGO.md`, `docs/PLAN_ESCENARIOS_PARADEROS_JORNADAS.md`;
+  eliminados los 5 archivos citados; 2 `.pptx` fuera del índice de git.
+- **Impacto:** sin cambio de comportamiento ni de resultados de la app. Quien use el mapa del Excel lo
+  encontrará en `data/mapa_rutas_excel.html`. Quien tenga el entorno viejo puede desinstalar las 4 librerías.
+- **Verificación:** `pytest -q` → 295 pasan, 11 omitidos; `ruff check` limpio; `pip check` sin conflictos;
+  `pip install --dry-run` de ambos requirements resuelve; los 6 scripts con `--help` lo imprimen y los 9
+  scripts restantes compilan. **No verificado:** `run_etl`, `build_map`, `cruce_fincas` y `mapa_rutas` de punta
+  a punta, porque exigen `datos/` y `data/processed`, que no existen en este equipo (fallan solo por
+  eso: `FileNotFoundError` del primer archivo). Frontend sin cambios.
+- **Horas:** estimadas — (no estaba en el plan) · reales ~1,5
+- **Pendientes / riesgos:** las ramas quedan sin unir (decisión del usuario). `run_etl.py`, `build_map.py`
+  y `cruce_fincas.py` no aceptan `--help`. Correr ETL, mapas y baseline en un equipo con `datos/` antes
+  de dar la limpieza por validada.
+- **Commit:** pendiente.
+
 ### BIT-007 · 2026-12-07 · Sistema de migraciones de esquema (C1) y arreglo de `crear_admin`
 - **Tipo:** infraestructura (+ corrección)
 - **Requerimiento / tarea:** C1 del plan; prerrequisito de escenarios, paraderos, jornadas y clusters.

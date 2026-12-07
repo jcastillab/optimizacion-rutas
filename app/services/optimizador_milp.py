@@ -32,7 +32,7 @@ def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semill
     banco: dict[frozenset, tuple[float, tuple]] = {}
 
     def km_de(ruta):
-        tramos = sum(haversine_km(coords[a], coords[b]) for a, b in zip(ruta, ruta[1:]))
+        tramos = sum(haversine_km(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
         return tramos + haversine_km(coords[ruta[-1]], destino)
 
     def agregar(ruta):

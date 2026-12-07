@@ -22,6 +22,7 @@ datos/
 data/
 *.xlsx
 *.kml
+*.zip
 
 # App web
 data/app.db

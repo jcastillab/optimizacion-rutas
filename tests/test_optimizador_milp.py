@@ -23,7 +23,7 @@ def _instancia(semilla, n=7):
 
 
 def _km(coords, ruta):
-    return (sum(haversine_km(coords[a], coords[b]) for a, b in zip(ruta, ruta[1:]))
+    return (sum(haversine_km(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
             + haversine_km(coords[ruta[-1]], FINCA))
 
 

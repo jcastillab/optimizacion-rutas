@@ -7,6 +7,7 @@ ruteo por carretera (OSRM u otro), el cambio queda contenido aquí.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Sequence
 
@@ -27,7 +28,7 @@ def haversine_km(a: Coord, b: Coord) -> float:
 
 def distancia_total_km(coords: Sequence[Coord]) -> float:
     """Suma de los tramos consecutivos de una secuencia ordenada de coordenadas."""
-    return sum(haversine_km(a, b) for a, b in zip(coords, coords[1:]))
+    return sum(haversine_km(a, b) for a, b in itertools.pairwise(coords))
 
 
 def matriz_haversine_km(coords: Sequence[Coord]) -> list[list[float]]:
