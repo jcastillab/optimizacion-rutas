@@ -86,6 +86,9 @@ un reporte de reconciliación.
   mediana REGULAR por tipo. Paraderos a más de 25 km de la finca salen como sin
   servicio. Los sectores de YARUMO se asociaron a sus puntos del KML por nombre:
   confirmar.
+- **Escenarios** (`app/services/escenarios.py`, `/api/escenarios`): factor global y por finca que escala la
+  demanda del simulador de forma determinista (semilla) y la línea base de la red actual (C8). Factor > 1 =
+  personas sintéticas `SINT-…` (avisadas). Cada corrida guarda el snapshot del escenario.
 - **App web** (contrato en `docs/CONTRATO_API.md`, manda sobre el código):
   backend FastAPI + SQLite (`app/api`, `app/db`, `app/schemas`, `app/repository`,
   `app/core/{seguridad,errores,logging_config}.py`) y frontend Angular en

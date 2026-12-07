@@ -12,6 +12,7 @@ const ENLACES = [
   { ruta: '/fincas', texto: 'Fincas', admin: false },
   { ruta: '/tipos-bus', texto: 'Tipos de bus', admin: false },
   { ruta: '/simulador', texto: 'Simulador', admin: false },
+  { ruta: '/escenarios', texto: 'Escenarios', admin: false },
   { ruta: '/corridas', texto: 'Corridas', admin: false },
   { ruta: '/usuarios', texto: 'Usuarios', admin: true },
   { ruta: '/importar', texto: 'Importar', admin: true },

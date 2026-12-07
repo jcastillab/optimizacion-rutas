@@ -5,12 +5,13 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from app.core.config import settings
-from app.schemas.comun import FechaUTC
+from app.schemas.comun import FechaUTC, IdRef
 
 
 class ParametrosIn(BaseModel):
     velocidad_kmh: float | None = Field(default=None, gt=0, le=settings.velocidad_max_kmh)
     tiempo_max_min: float | None = Field(default=None, gt=0, le=settings.tiempo_max_limite_min)
+    escenario_id: IdRef | None = None  # escala la demanda y la línea base (2.3)
 
 
 class ParaderoRuta(BaseModel):

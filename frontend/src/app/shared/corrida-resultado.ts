@@ -91,7 +91,7 @@ import { MapaRuta } from './mapa-ruta';
       } @else {
         <ul>
           @for (s of c.sin_servicio; track $index) {
-            <li>{{ s.personas }} persona(s) en el paradero #{{ s.paradero_id }}, finca {{ fincas().get(s.finca_id) ?? '#' + s.finca_id }}</li>
+            <li>{{ s.personas }} persona(s) en el paradero {{ s.paradero_nombre ?? '#' + s.paradero_id }}, finca {{ s.finca_nombre ?? fincas().get(s.finca_id) ?? '#' + s.finca_id }}</li>
           }
         </ul>
       }

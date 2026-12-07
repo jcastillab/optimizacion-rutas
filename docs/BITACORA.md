@@ -22,6 +22,36 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-016 · 2026-12-07 · Escenarios de personal alto y bajo (2.3)
+- **Tipo:** mejora
+- **Requerimiento / tarea:** 2.3 del plan (`docs/PLAN_ESCENARIOS_PARADEROS_JORNADAS.md`) y C8 (línea base escalada).
+  Incluye la corrección C11 del front (nombres guardados en «Sin servicio»), sin entrada propia hasta ahora.
+- **Qué se hizo:**
+  1. `app/services/escenarios.py`: `escalar_empleados` (por finca-paradero `n × factor`, parte decimal redondeada al
+     azar con semilla propia de la celda; quita personas al azar o agrega sintéticas `SINT-…`) y `costo_red_escalada`.
+  2. Modelo `Escenario` + `corridas.escenario_id` + migración v4 (idempotente) + `escenario_factor_max` en config.
+  3. API `/api/escenarios` (CRUD admin; lectura para todos) y `/{id}/comparar`; `escenario_id` en
+     `/simulador/ejecutar` y `/simulador/trabajos`; snapshot en `parametros.escenario`.
+  4. La importación guarda `red_actual_filas` (personas, capacidad, tarifa y finca por fila REGULAR) para escalar la red.
+  5. Frontend: página Escenarios (lista, alta con factor por finca, comparación con `ocupacion_pct` primero) y
+     selector de escenario en el simulador (`?escenario=<id>` desde la lista).
+- **Por qué:** comparar un año de personal alto o bajo contra la red actual. Alternativas descartadas: redondeo fijo
+  (sesga todas las celdas igual), solo permitir factor ≤ 1 (el usuario quiere probar crecimiento), escenario con
+  FK desde la corrida (rompería el histórico al borrar: se guarda snapshot).
+- **Archivos tocados:** `app/services/{escenarios,simulacion,importar,trabajos}.py`, `app/db/{modelos,migraciones}.py`,
+  `app/api/routers/{escenarios,simulador}.py`, `app/api/main.py`, `app/schemas/{escenarios,simulador}.py`,
+  `app/repository/corridas.py`, `app/core/config.py`, `frontend/src/app/{pages/escenarios.ts,pages/simulador.ts,
+  core/models.ts,app.ts,app.routes.ts,shared/corrida-resultado.ts}`, pruebas, `docs/CONTRATO_API.md`, `AGENTS.md`.
+- **Impacto:** esquema v3 → v4 (copia previa automática); contrato: `escenario_id`, `/api/escenarios`, parámetro
+  `red_actual_filas`. Hay que reimportar los datos locales para que un escenario compare con la red actual; sin
+  eso `costo_red_actual` queda en `null` con aviso. `parametros` de un trabajo ahora incluye `escenario_id`.
+- **Verificación:** 378 pruebas pytest (incluye 12 del escalado, 12 de la API, migración v4 desde bases v0 y v3 con
+  datos), 90 pruebas del front, `ruff` limpio, `ng build` sin errores. Con los datos reales (base temporal) `red_actual_filas` trae 18 filas, suma 6.604.600 (igual a `costo_red_actual`) y 399 personas.
+- **Horas:** estimadas 28 · reales ~6.
+- **Pendientes / riesgos:** modo `lista` diferido; la red escalada es una aproximación (un bus por fila); si una ruta
+  tiene varias filas REGULAR cada una cuenta las personas de la ruta; sin probar en el navegador con datos reales.
+- **Commit:** pendiente.
+
 ### BIT-015 · 2026-12-07 · Orden de paradas para calles: Or-opt, 2-opt con inicio libre y varios inicios
 - **Tipo:** mejora (algoritmo)
 - **Requerimiento / tarea:** consecuencia de BIT-014: con distancias de calles el gap de la heurística subió

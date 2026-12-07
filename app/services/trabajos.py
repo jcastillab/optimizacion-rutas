@@ -60,7 +60,8 @@ def ejecutar(fabrica: sessionmaker, trabajo_id: int) -> None:
             usuario_id, parametros = t.usuario_id, dict(t.parametros)
         with fabrica() as lectura:
             lectura.info["lectura"] = True
-            calculo = simulacion.calcular(lectura, parametros.get("velocidad_kmh"), parametros.get("tiempo_max_min"))
+            calculo = simulacion.calcular(lectura, parametros.get("velocidad_kmh"), parametros.get("tiempo_max_min"),
+                                       parametros.get("escenario_id"))
         with fabrica() as escritura:
             c = simulacion.guardar(escritura, usuario_id, calculo)
             nombre = escritura.scalar(select(Usuario.usuario).where(Usuario.id == usuario_id))

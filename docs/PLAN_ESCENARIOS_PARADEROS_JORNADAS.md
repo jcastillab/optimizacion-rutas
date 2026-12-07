@@ -70,6 +70,10 @@ su tiempo y el costo no sube frente a rutas separadas.
 
 ### 2.3 Escenarios (personal alto y bajo)
 
+**Decisiones tomadas (2026-12-07, implementado en BIT-016):** modo `factor` únicamente (`lista` queda
+diferido); factor máximo 3 (`escenario_factor_max`); un factor > 1 sí se permite y agrega personas sintéticas
+avisadas; las clusterizaciones de 2.2 se aplicarán a las fincas del KML (no solo a las 3 actuales).
+
 1. Entidad `Escenario`: nombre, `factor_global`, `factor_por_finca` (JSON), `semilla`, modo
    (`factor`/`lista`), parámetros del simulador y los paraderos de 2.1; referenciado desde
    `Corrida.parametros`.

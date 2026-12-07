@@ -11,7 +11,8 @@ from app.db.migraciones import Migracion, preparar_base, version_esperada
 
 USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_version_base",
                    "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos",
-                   "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas"}
+                   "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas",
+                   "test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas"}
 
 
 @pytest.fixture(autouse=True)
@@ -212,3 +213,26 @@ def test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas(tmp_path
     with e.connect() as con:
         assert con.exec_driver_sql("SELECT personas, km, geometria FROM corrida_rutas").one() == (5, 2.5, None)
     assert _respaldos(tmp_path)  # hubo copia previa
+
+
+@pytest.mark.parametrize("sellada", [0, 3], ids=["sin_version", "version_3"])
+def test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas(tmp_path, sellada):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("DROP TABLE escenarios")
+        con.exec_driver_sql("ALTER TABLE corridas DROP COLUMN escenario_id")
+        con.exec_driver_sql("INSERT INTO usuarios (usuario, nombre, clave_hash, rol, activo, creado) "
+                            "VALUES ('u', 'U', 'x', 'admin', 1, '2026-01-01')")
+        con.exec_driver_sql("INSERT INTO corridas (usuario_id, creada, parametros, resumen) "
+                            "VALUES (1, '2026-01-01', '{}', '{}')")
+        con.commit()
+    mig._fijar_version(e, sellada)
+    preparar_base(e)
+    assert _version(e) == version_esperada() >= 4
+    assert _columnas(e, "escenarios") == ["id", "nombre", "factor_global", "factor_por_finca", "semilla",
+                                          "creado", "usuario_id"]
+    assert "escenario_id" in _columnas(e, "corridas")
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT id, escenario_id FROM corridas").one() == (1, None)
+    assert _respaldos(tmp_path)

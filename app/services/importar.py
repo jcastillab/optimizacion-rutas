@@ -8,6 +8,7 @@ que el administrador puede cambiar) y no se toca el campo ``activo``.
 
 from __future__ import annotations
 
+import json
 import math
 import unicodedata
 import xml.etree.ElementTree as ET
@@ -80,6 +81,24 @@ def _parametro(db: Session, clave: str, valor) -> None:
         db.add(Parametro(clave=clave, valor=str(valor)))
     else:
         p.valor = str(valor)
+
+
+def _filas_red_actual(t, emp: pd.DataFrame, finca_por_cod: dict) -> list[dict]:
+    """Detalle de ``costo_red_actual`` para escalarlo en los escenarios (2.3): por fila de tarifa REGULAR,
+    las personas de su ruta, la capacidad, la tarifa y la finca (id de la base) donde más personas van.
+    Si una ruta tiene varias filas REGULAR cada una lleva las personas de la ruta (misma suposición de un
+    bus por fila de la cifra sin escalar)."""
+    base_de_parada = t.paradas.merge(t.rutas_variante[["ruta_variante_id", "ruta_base_id"]],
+                                     on="ruta_variante_id").set_index("parada_id")["ruta_base_id"]
+    por_ruta = emp.assign(ruta_base_id=emp["parada_id"].map(base_de_parada)).dropna(subset=["ruta_base_id"])
+    detalle = {int(rb): (len(g), g["cod_nivel2"].mode().iloc[0]) for rb, g in por_ruta.groupby("ruta_base_id")}
+    filas = []
+    for r in t.tarifas[t.tarifas["tipo_tarifa"] == "REGULAR"].itertuples():
+        personas, cod = detalle.get(int(r.ruta_base_id), (0, None))
+        finca = finca_por_cod.get(int(cod)) if cod is not None else None
+        filas.append({"finca_cod": finca.id if finca else None, "personas": int(personas),
+                      "capacidad": int(r.capacidad), "tarifa": float(r.tarifa)})
+    return filas
 
 
 def importar_datos_locales(db: Session, sobrescribir: bool = False) -> dict:
@@ -183,6 +202,7 @@ def importar_datos_locales(db: Session, sobrescribir: bool = False) -> dict:
     # --- parámetros derivados del Excel (se refrescan siempre) ---
     total = float(t.tarifas.loc[t.tarifas["tipo_tarifa"] == "REGULAR", "tarifa"].sum())
     _parametro(db, "costo_red_actual", int(total) if total.is_integer() else repr(total))
+    _parametro(db, "red_actual_filas", json.dumps(_filas_red_actual(t, emp, finca_por_cod)))
     _parametro(db, "maestro_personas_total", datos.empleados["identificacion"].map(_ident).nunique())
     _parametro(db, "maestro_personas_simuladas", emp["ident"].nunique())
     _parametro(db, "duplicados_filas", repetidas)

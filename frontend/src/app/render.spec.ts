@@ -113,6 +113,19 @@ describe('render con datos reales del API', () => {
     verifica(f.nativeElement);
   });
 
+  it('Sin servicio muestra los nombres guardados en la corrida y cae al id si no los hay', async () => {
+    const http = montar();
+    const f = TestBed.createComponent(CorridaResultado);
+    f.componentRef.setInput('corrida', { ...corrida, rutas: [], sin_servicio: [
+      { finca_id: 1, paradero_id: 5, personas: 2, paradero_nombre: 'LA CRUZ', finca_nombre: 'YARUMO' },
+      { finca_id: 2, paradero_id: 6, personas: 1, paradero_nombre: null, finca_nombre: null }] });
+    f.detectChanges();
+    http.match(() => true);
+    const t = texto(f.nativeElement);
+    expect(t).toContain('2 persona(s) en el paradero LA CRUZ, finca YARUMO');
+    expect(t).toContain('1 persona(s) en el paradero #6, finca #2');
+  });
+
   it('Corridas: total del servidor, sin fila fantasma, "—" si no es comparable', async () => {
     const http = montar();
     const f = TestBed.createComponent(Corridas);

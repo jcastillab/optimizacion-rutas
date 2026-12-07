@@ -11,6 +11,8 @@ export interface Resumen {
   /** Indicadores: solo en corridas nuevas. */
   ocupacion_pct?: number | null; costo_por_persona?: number | null; km_total?: number;
   minutos_prom?: number | null; minutos_max?: number | null; cobertura_pct?: number | null;
+  /** Solo en corridas con escenario: demanda hipotética agregada. */
+  personas_sinteticas?: number;
 }
 export interface RutaSimulada {
   ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;
@@ -25,12 +27,14 @@ export interface SinServicio {
 }
 export interface Corrida {
   id: number; creada: string; usuario: string;
-  parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera' };
+  parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera';
+    /** Snapshot del escenario aplicado; ausente en la corrida base. */
+    escenario?: { id: number; nombre: string; factor_global: number; factor_por_finca: Record<string, number>; semilla: number } };
   resumen: Resumen; rutas?: RutaSimulada[]; sin_servicio?: SinServicio[];
 }
 export interface Trabajo {
   id: number; estado: 'pendiente' | 'ejecutando' | 'terminado' | 'error';
-  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null };
+  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null; escenario_id?: number | null };
   creado: string; iniciado: string | null; terminado: string | null;
   corrida_id: number | null; error: string | null;
 }
@@ -39,3 +43,11 @@ export interface Evento {
   entidad_id: number | null; detalle: string | null; request_id: string | null;
 }
 export interface Finca { id: number; nombre: string; cod_nivel2: number | null; lat: number; lon: number; activo: boolean; }
+export interface Escenario {
+  id: number; nombre: string; factor_global: number; factor_por_finca: Record<string, number>; semilla: number; creado: string;
+}
+export interface CorridaRef { corrida_id: number; creada: string; parametros: Corrida['parametros']; resumen: Resumen; }
+export interface Comparacion {
+  escenario: CorridaRef | null; base: CorridaRef | null;
+  diferencias: Record<string, number | null> | null; avisos: string[];
+}

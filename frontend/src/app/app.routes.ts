@@ -13,6 +13,7 @@ export const routes: Routes = [
       { path: 'fincas', title: 'Fincas', loadComponent: () => import('./pages/fincas').then((m) => m.Fincas) },
       { path: 'tipos-bus', title: 'Tipos de bus', loadComponent: () => import('./pages/tipos-bus').then((m) => m.TiposBus) },
       { path: 'simulador', title: 'Simulador', loadComponent: () => import('./pages/simulador').then((m) => m.Simulador) },
+      { path: 'escenarios', title: 'Escenarios', loadComponent: () => import('./pages/escenarios').then((m) => m.Escenarios) },
       { path: 'corridas', title: 'Corridas', loadComponent: () => import('./pages/corridas').then((m) => m.Corridas) },
       { path: 'corridas/:id', title: 'Corrida', loadComponent: () => import('./pages/corrida-detalle').then((m) => m.CorridaDetalle) },
       { path: 'usuarios', title: 'Usuarios', canActivate: [adminGuard], loadComponent: () => import('./pages/usuarios').then((m) => m.Usuarios) },

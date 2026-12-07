@@ -117,7 +117,8 @@ maestro no cruzan con el catálogo de rutas.
 ## Simulador
 
 - `POST /api/simulador/ejecutar` (admin y lector), cuerpo opcional
-  `{"velocidad_kmh": 25, "tiempo_max_min": 60}` (por defecto, de configuración).
+  `{"velocidad_kmh": 25, "tiempo_max_min": 60, "escenario_id": 3}` (por defecto, de configuración; sin
+  `escenario_id` se simula el personal actual). Con `escenario_id` inexistente: `404`; ver «Escenarios».
   `velocidad_kmh` debe estar en (0, `velocidad_max_kmh`=150] y `tiempo_max_min` en
   (0, `tiempo_max_limite_min`=600]; si no, `422`. `parametros` de la respuesta trae los
   valores efectivos usados. Usa solo registros `activo`. Guarda y devuelve la corrida:
@@ -188,6 +189,36 @@ maestro no cruzan con el catálogo de rutas.
   `GET /api/corridas/{id}` (completa), `DELETE /api/corridas/{id}` (admin).
 - Sin personas o sin tipos de bus activos: `422` `VALIDACION` con mensaje claro.
 
+## Escenarios (personal alto y bajo)
+
+Un escenario escala la demanda de cada paradero con un factor (0,8 = 20 % menos; 1,2 = 20 % más). Todo
+usuario con sesión lee; solo admin crea, edita y borra.
+
+- `GET /api/escenarios` (paginado), `GET /api/escenarios/{id}`, `POST /api/escenarios`,
+  `PATCH /api/escenarios/{id}`, `DELETE /api/escenarios/{id}` (`204`).
+- Cuerpo: `{"nombre": "Alto", "factor_global": 1.2, "factor_por_finca": {"3": 1.5}, "semilla": 0}`.
+  `factor_global` y cada factor por finca en (0, `escenario_factor_max`=3]; las claves de
+  `factor_por_finca` son ids de finca existentes (`422` si no); el factor de la finca **reemplaza** al
+  global; `semilla` entera ≥ 0. Nombre repetido: `409`. Respuesta: los mismos campos más `id` y `creado`.
+- Escalado determinista (`app/services/escenarios.py`): por (finca, paradero) con `n` personas se piden
+  `n × factor`, la parte decimal se redondea al azar con la semilla (mismo escenario, mismo resultado).
+  Si sobran se quitan personas; si faltan (factor > 1) se agregan **personas sintéticas** `SINT-…` (demanda
+  hipotética) y la corrida lo avisa en `advertencias`.
+- Una corrida con escenario guarda `corridas.escenario_id` y el snapshot
+  `parametros.escenario = {id, nombre, factor_global, factor_por_finca, semilla}` (editar o borrar el
+  escenario no cambia el histórico) y `resumen.personas_sinteticas`.
+- **Línea base escalada (C8):** `costo_red_actual` y `diferencia_pct` de una corrida con escenario usan la red
+  actual escalada (un bus por fila de tarifa, más buses solo si las personas escaladas superan lo que la fila
+  ya llevaba), a partir del parámetro `red_actual_filas` que guarda la importación. Si falta (importación
+  anterior) quedan en `null` con una advertencia que pide reimportar.
+- `GET /api/escenarios/{id}/comparar` → `{"escenario": {corrida_id, creada, parametros, resumen} | null,
+  "base": {…} | null, "diferencias": {personas, personas_sinteticas, rutas, buses, costo_total,
+  costo_por_persona, ocupacion_pct, km_total, minutos_prom, minutos_max, cobertura_pct,
+  personas_sin_servicio} | null, "avisos": [...]}`: última corrida del escenario contra la última sin
+  escenario (la base); `diferencias` = escenario − base (`null` si falta un lado o un dato). `avisos` lista los
+  parámetros (velocidad, tiempo máximo, modo de distancia) que difieren entre ambas.
+- `POST /api/simulador/trabajos` acepta también `escenario_id` (`404` si no existe).
+
 ## Logs y auditoría
 
 - Archivo `logs/app.log`: una línea JSON por evento
@@ -212,7 +243,8 @@ maestro no cruzan con el catálogo de rutas.
 | `paraderos` | id, nombre, lat, lon, activo; único (nombre, lat, lon a 6 decimales) |
 | `personas` | id, identificacion único, nombre, paradero_id FK null, finca_id FK, activo |
 | `tipos_bus` | id, tipo único, capacidad, costo, activo |
-| `corridas` | id, usuario_id FK, creada, parametros (JSON), resumen (JSON) |
+| `corridas` | id, usuario_id FK, creada, escenario_id (sin FK: histórico; NULL = sin escenario), parametros (JSON), resumen (JSON) |
+| `escenarios` | id, nombre único, factor_global, factor_por_finca (JSON `{finca_id: factor}`), semilla, creado, usuario_id FK null |
 | `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
 | `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
 | `trabajos` | id, usuario_id FK, tipo (`simulacion`), estado (`pendiente`/`ejecutando`/`terminado`/`error`), parametros (JSON), creado, iniciado, terminado, corrida_id (sin FK: la corrida puede borrarse), error |
@@ -222,7 +254,7 @@ maestro no cruzan con el catálogo de rutas.
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`. Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`. Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;
@@ -239,7 +271,7 @@ Todo cambio de columnas o tablas = una migración nueva con versión consecutiva
 ## Pantallas del frontend
 
 Login · Inicio (resumen y última corrida) · Personas · Paraderos · Fincas ·
-Tipos de bus · Simulador (parámetros, ejecutar, resultados, comparación orientativa
+Tipos de bus · Escenarios (lista, alta por admin, comparación contra la base) · Simulador (parámetros, selector de escenario, ejecutar, resultados, comparación orientativa
 con la red actual y sus `advertencias`) · Corridas (historial y detalle) ·
 Importar (admin; con casilla «sobrescribir existentes» y confirmación) ·
 Usuarios (admin) · Eventos (admin).

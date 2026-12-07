@@ -1,9 +1,10 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { repeat, switchMap, takeWhile } from 'rxjs';
 import { ApiError, ApiService } from '../core/api.service';
-import { Corrida, Trabajo } from '../core/models';
+import { Corrida, Escenario, Trabajo } from '../core/models';
 import { NotificacionesService } from '../core/notificaciones.service';
 import { CorridaResultado } from '../shared/corrida-resultado';
 
@@ -23,6 +24,12 @@ import { CorridaResultado } from '../shared/corrida-resultado';
           [attr.aria-invalid]="errores()['tiempo_max_min'] ? true : null" [attr.aria-describedby]="errores()['tiempo_max_min'] ? 'e-t' : null" />
         @if (errores()['tiempo_max_min']) { <small class="error" id="e-t">{{ errores()['tiempo_max_min'] }}</small> }
       </label>
+      <label>Escenario de personal
+        <select name="escenario_id" [(ngModel)]="escenarioId">
+          <option [ngValue]="null">Sin escenario (personal actual)</option>
+          @for (e of escenarios(); track e.id) { <option [ngValue]="e.id">{{ e.nombre }} (x{{ e.factor_global }})</option> }
+        </select>
+      </label>
       <button type="submit" class="btn primario" [disabled]="cargando()">
         {{ cargando() ? 'Calculando…' : 'Ejecutar simulación' }}
       </button>
@@ -37,21 +44,36 @@ import { CorridaResultado } from '../shared/corrida-resultado';
     }
   `,
 })
-export class Simulador {
+export class Simulador implements OnInit {
   private api = inject(ApiService);
   private avisos = inject(NotificacionesService);
   private destruido = inject(DestroyRef);
+  private ruta = inject(ActivatedRoute);
   velocidad: number | null = 25;
   tiempo: number | null = 60;
+  escenarioId: number | null = null;
+  escenarios = signal<Escenario[]>([]);
   corrida = signal<Corrida | null>(null);
   cargando = signal(false);
   error = signal('');
   errores = signal<Record<string, string>>({});
 
+  ngOnInit() {
+    const pedido = Number(this.ruta.snapshot.queryParamMap.get('escenario'));
+    this.api.lista<Escenario>('/escenarios', { por_pagina: 200 }).subscribe({
+      next: (p) => {
+        this.escenarios.set(p.items);
+        if (p.items.some((e) => e.id === pedido)) this.escenarioId = pedido;
+      },
+      error: () => {}, // sin lista de escenarios el simulador sigue sirviendo sin escenario
+    });
+  }
+
   ejecutar() {
     if (this.cargando()) return;
     // las claves vacias se omiten para que el servidor use sus valores por defecto
     const cuerpo: Record<string, number> = {};
+    if (this.escenarioId != null) cuerpo['escenario_id'] = this.escenarioId;
     if (this.velocidad != null) cuerpo['velocidad_kmh'] = this.velocidad;
     if (this.tiempo != null) cuerpo['tiempo_max_min'] = this.tiempo;
     this.cargando.set(true);

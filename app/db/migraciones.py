@@ -79,9 +79,27 @@ def _v3(con: Connection) -> None:
         con.exec_driver_sql("ALTER TABLE corrida_rutas ADD COLUMN geometria JSON")
 
 
+def _v4(con: Connection) -> None:
+    """2.3 Escenarios: tabla escenarios y corridas.escenario_id (NULL en las anteriores). Idempotente."""
+    con.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS escenarios (
+            id INTEGER NOT NULL PRIMARY KEY,
+            nombre VARCHAR(100) NOT NULL UNIQUE,
+            factor_global FLOAT NOT NULL,
+            factor_por_finca JSON NOT NULL,
+            semilla INTEGER NOT NULL,
+            creado DATETIME NOT NULL,
+            usuario_id INTEGER REFERENCES usuarios (id)
+        )""")
+    columnas = [f[1] for f in con.exec_driver_sql("PRAGMA table_info(corridas)").fetchall()]
+    if "escenario_id" not in columnas:
+        con.exec_driver_sql("ALTER TABLE corridas ADD COLUMN escenario_id INTEGER")
+
+
 MIGRACIONES: list[Migracion] = [
     Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2),
     Migracion(3, "corrida_rutas.geometria (recorrido por calles)", _v3, agrega=("corrida_rutas.geometria",)),
+    Migracion(4, "tabla escenarios y corridas.escenario_id", _v4, agrega=("corridas.escenario_id",)),
 ]
 
 

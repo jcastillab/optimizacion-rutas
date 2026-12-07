@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     pagina_max: int = 1_000_000
     velocidad_max_kmh: float = 150.0
     tiempo_max_limite_min: float = 600.0
+    # Escenarios (app/services/escenarios.py): factor máximo de personal sobre el actual (422 si se excede).
+    escenario_factor_max: float = 3.0
     # Importación: qué fila de una identificación repetida se conserva.
     regla_duplicados: Literal["ultima", "primera"] = "ultima"
     # Distancia (app/services/distancia.py y carretera.py). "carretera" usa el motor Valhalla local sobre

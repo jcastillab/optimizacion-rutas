@@ -6,14 +6,25 @@ durante el cálculo) y ``guardar`` escribe la corrida con sus snapshots.
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.errores import Validacion
-from app.db.modelos import Corrida, Finca, Paradero, Parametro, Persona, TipoBus
+from app.core.errores import NoEncontrado, Validacion
+from app.db.modelos import (
+    Corrida,
+    Escenario,
+    Finca,
+    Paradero,
+    Parametro,
+    Persona,
+    TipoBus,
+)
 from app.repository import corridas as repo
+from app.services import escenarios as esc
 from app.services.distancia import metrica
 from app.services.simulador_rutas import simular
 
@@ -45,9 +56,16 @@ def _advertencias_del_import(p: dict[str, str]) -> list[str]:
     return avisos
 
 
-def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | None) -> dict:
+def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | None,
+             escenario_id: int | None = None) -> dict:
     velocidad = velocidad_kmh or settings.velocidad_bus_kmh
     tiempo = tiempo_max_min or settings.tiempo_max_viaje_min
+
+    escenario = None
+    if escenario_id is not None:
+        escenario = db.get(Escenario, escenario_id)
+        if escenario is None:
+            raise NoEncontrado(f"El escenario {escenario_id} no existe.")
 
     buses = db.scalars(select(TipoBus).where(TipoBus.activo.is_(True))).all()
     if not buses:
@@ -65,6 +83,12 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     empleados = pd.DataFrame({"identificacion": [p.identificacion for p in con_paradero],
                               "parada_id": [p.paradero_id for p in con_paradero],
                               "cod_nivel2": [p.finca_id for p in con_paradero]})
+    sinteticas = 0
+    if escenario is not None:  # 2.3: demanda escalada (determinista por semilla)
+        empleados, sinteticas = esc.escalar_empleados(empleados, escenario.factor_global,
+                                                      escenario.factor_por_finca, escenario.semilla)
+        if empleados.empty:
+            raise Validacion("El escenario deja la simulación sin personas: sube el factor.")
     paradas = pd.DataFrame([{"parada_id": p.id, "nombre": p.nombre, "lat": p.lat, "lon": p.lon}
                             for p in paraderos.values()])
     tarifas = pd.DataFrame({"tipo_tarifa": "REGULAR", "tipo_vehiculo": [b.tipo for b in buses],
@@ -101,6 +125,22 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     red = float(parametros["costo_red_actual"]) if "costo_red_actual" in parametros else None
     advertencias = [*ADVERTENCIAS_FIJAS, medida.aviso or (AVISO_CARRETERA if medida.modo == "carretera" else AVISO_RECTA),
                     *_advertencias_del_import(parametros)]
+    if escenario is not None:
+        advertencias.append(f"Escenario {escenario.nombre!r}: personal x{escenario.factor_global:g} "
+                            f"(por finca: {len(escenario.factor_por_finca)} con factor propio).")
+        if sinteticas:
+            advertencias.append(f"El escenario agregó {sinteticas} personas sintéticas (demanda hipotética en los "
+                                "paraderos existentes, no personas reales).")
+        if red is not None:  # la red actual también se escala (C8); sin detalle no hay con qué compararla
+            if "red_actual_filas" in parametros:
+                red = esc.costo_red_escalada(
+                    json.loads(parametros["red_actual_filas"]),
+                    lambda finca: (escenario.factor_global if finca is None else
+                                   esc.factor_de(finca, escenario.factor_global, escenario.factor_por_finca)))
+            else:
+                red = None
+                advertencias.append("El escenario necesita el detalle de la red actual para escalarla: "
+                                    "vuelve a importar los datos locales.")
     inactivos = _inactivos(db)
     diferencia = None
     if not filas:
@@ -134,12 +174,18 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         "personas_sin_servicio": sum(s["personas"] for s in filas_sin),
         "personas_sin_paradero": len(personas) - len(con_paradero),
         "advertencias": advertencias,
+        **({"personas_sinteticas": sinteticas} if escenario is not None else {}),
     }
-    return {"parametros": {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo},
+    parametros_corrida = {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo}
+    if escenario is not None:
+        parametros_corrida["escenario"] = {
+            "id": escenario.id, "nombre": escenario.nombre, "factor_global": escenario.factor_global,
+            "factor_por_finca": dict(escenario.factor_por_finca), "semilla": escenario.semilla}
+    return {"parametros": parametros_corrida, "escenario_id": escenario_id,
             "resumen": resumen,
             "rutas": filas, "sin_servicio": filas_sin}
 
 
 def guardar(db: Session, usuario_id: int, calculo: dict) -> Corrida:
     return repo.guardar(db, usuario_id, calculo["parametros"], calculo["resumen"], calculo["rutas"],
-                        calculo["sin_servicio"])
+                        calculo["sin_servicio"], calculo.get("escenario_id"))

@@ -14,7 +14,7 @@ from app.api.deps import (
     usuario_actual,
 )
 from app.core.config import settings
-from app.db.modelos import Corrida, Trabajo
+from app.db.modelos import Corrida, Escenario, Trabajo
 from app.repository import corridas as repo
 from app.repository.auditoria import registrar
 from app.repository.base import listar, obtener
@@ -36,7 +36,7 @@ corridas = APIRouter(prefix="/corridas", tags=["corridas"])
 def ejecutar(request: Request, params: ParametrosIn | None = Body(default=None), db=Depends(get_db),
              usuario=Depends(usuario_actual)):
     params = params or ParametrosIn()
-    calculo = simulacion.calcular(db, params.velocidad_kmh, params.tiempo_max_min)
+    calculo = simulacion.calcular(db, params.velocidad_kmh, params.tiempo_max_min, params.escenario_id)
     with request.app.state.sessionmaker() as escritura:  # sesión corta, BEGIN IMMEDIATE
         c = simulacion.guardar(escritura, usuario.id, calculo)
         registrar(escritura, request, "simular", "corrida", c.id,
@@ -49,6 +49,8 @@ def ejecutar(request: Request, params: ParametrosIn | None = Body(default=None),
 def lanzar(request: Request, params: ParametrosIn | None = Body(default=None), db=Depends(get_db),
            usuario=Depends(usuario_actual)):
     """Pide una simulación en segundo plano; el estado se consulta en ``GET /simulador/trabajos/{id}``."""
+    if params and params.escenario_id is not None:
+        obtener(db, Escenario, params.escenario_id, "El escenario")  # 404 antes de encolar
     t = trabajos.crear(db, usuario.id, (params or ParametrosIn()).model_dump())
     db.commit()
     trabajos.lanzar(request.app.state.sessionmaker, t.id)

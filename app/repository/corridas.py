@@ -14,8 +14,8 @@ from app.db.modelos import Corrida, CorridaRuta, CorridaSinServicio, Finca, Para
 
 
 def guardar(db: Session, usuario_id: int, parametros: dict, resumen: dict, rutas: list[dict],
-            sin_servicio: list[dict]) -> Corrida:
-    c = Corrida(usuario_id=usuario_id, parametros=parametros, resumen=resumen,
+            sin_servicio: list[dict], escenario_id: int | None = None) -> Corrida:
+    c = Corrida(usuario_id=usuario_id, escenario_id=escenario_id, parametros=parametros, resumen=resumen,
                 rutas=[CorridaRuta(**r) for r in rutas],
                 sin_servicio=[CorridaSinServicio(**s) for s in sin_servicio])
     db.add(c)

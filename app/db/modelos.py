@@ -68,11 +68,25 @@ class TipoBus(Base):
     activo: Mapped[bool] = mapped_column(default=True)
 
 
+class Escenario(Base):
+    """Personal alto/bajo: factor global y por finca que escala la demanda de una simulación (2.3)."""
+    __tablename__ = "escenarios"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(100), unique=True)
+    factor_global: Mapped[float] = mapped_column(default=1.0)
+    factor_por_finca: Mapped[dict] = mapped_column(JSON, default=dict)  # {finca_id: factor}
+    semilla: Mapped[int] = mapped_column(default=0)
+    creado: Mapped[datetime] = mapped_column(default=ahora)
+    usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), default=None)
+
+
 class Corrida(Base):
     __tablename__ = "corridas"
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
     creada: Mapped[datetime] = mapped_column(default=ahora)
+    # Sin FK: la corrida es un histórico y guarda su propio snapshot en parametros["escenario"].
+    escenario_id: Mapped[int | None] = mapped_column(default=None)
     parametros: Mapped[dict] = mapped_column(JSON)
     resumen: Mapped[dict] = mapped_column(JSON)
     usuario: Mapped[Usuario] = relationship()
