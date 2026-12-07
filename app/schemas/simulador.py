@@ -32,6 +32,8 @@ class RutaOut(BaseModel):
     capacidad: int
     buses: int
     costo_total: float
+    # Recorrido por calles [[lat, lon], ...]; null si se calculó en línea recta (o corrida anterior).
+    geometria: list[tuple[float, float]] | None = None
 
 
 class SinServicioOut(BaseModel):

@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     tiempo_max_limite_min: float = 600.0
     # Importación: qué fila de una identificación repetida se conserva.
     regla_duplicados: Literal["ultima", "primera"] = "ultima"
+    # Distancia (app/services/distancia.py y carretera.py). "carretera" usa el motor Valhalla local sobre
+    # el mapa de OpenStreetMap (scripts/construir_mapa_vial.py); sin motor cae a línea recta y lo avisa.
+    modo_distancia: Literal["haversine", "carretera"] = "carretera"
+    valhalla_config: Path = PROJECT_ROOT / "data" / "valhalla" / "valhalla.json"
+    carretera_perfil: str = "bus"  # costing de Valhalla: bus | auto | truck
+    carretera_cache: Path = PROJECT_ROOT / "data" / "cache" / "carretera.db"  # regenerable
+    # Multiplica los minutos del motor (1 = tal cual). Calibrar con tiempos reales de los buses.
+    carretera_factor_tiempo: float = 1.0
+    carretera_radio_m: int = 300  # radio para ajustar un punto a la calle más cercana
+    carretera_bloque: int = 40  # puntos por lado en cada llamada de matriz (límite del motor)
     # Optimizador MILP/heurístico (lo lee app/services/optimizador_milp.py).
     milp_tiempo_limite_s: int = 60
     milp_semillas: int = 200

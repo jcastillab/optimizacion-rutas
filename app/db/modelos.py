@@ -112,6 +112,8 @@ class CorridaRuta(Base):
     capacidad: Mapped[int]
     buses: Mapped[int]
     costo_total: Mapped[float]
+    # Recorrido por calles [[lat, lon], ...] del orden de visita hasta la finca; NULL si se calculó en línea recta.
+    geometria: Mapped[list | None] = mapped_column(JSON, default=None)
 
 
 class CorridaSinServicio(Base):

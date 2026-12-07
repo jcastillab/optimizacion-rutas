@@ -43,7 +43,7 @@ def test_simulacion_sobre_datos_importados(admin, lector):
     assert r.status_code == 200, r.text
     c = r.json()
     res = c["resumen"]
-    assert c["usuario"] == "luis" and c["parametros"] == {"velocidad_kmh": 25.0, "tiempo_max_min": 60.0}
+    assert c["usuario"] == "luis" and c["parametros"] == {"velocidad_kmh": 25.0, "tiempo_max_min": 60.0, "modo_distancia": "haversine"}
     # Cubiertas + sin servicio (+ sin paradero asignado) = todas las personas activas.
     assert res["personas"] + res["personas_sin_servicio"] + res["personas_sin_paradero"] == total
     assert sum(r_["personas"] for r_ in c["rutas"]) == res["personas"]

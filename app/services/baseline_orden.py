@@ -20,7 +20,7 @@ import pandas as pd
 
 from app.core.config import settings
 from app.etl.build_tables import variantes_con_mismas_paradas
-from app.services.distancia import Coord, distancia_total_km, matriz_haversine_km
+from app.services.distancia import Coord, distancia_total_km, matriz_km
 from app.services.orden_paradas import ordenar_paradas
 from app.services.recorrido import calcular_recorrido
 
@@ -49,7 +49,7 @@ def orden_optimo_exacto(coords: Sequence[Coord], max_n: int | None = None) -> li
     if n <= 2:
         return list(range(n))
 
-    dist = matriz_haversine_km(coords)
+    dist = matriz_km(coords)
     # costo[mascara][j]: camino más corto que visita `mascara` y termina en j.
     costo = [[math.inf] * n for _ in range(1 << n)]
     previo = [[-1] * n for _ in range(1 << n)]

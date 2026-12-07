@@ -22,6 +22,64 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-014 · 2026-12-07 · Distancia por carretera con motor propio (Valhalla) en el optimizador y el mapa
+- **Tipo:** mejora (algoritmo, datos, esquema, API, frontend)
+- **Requerimiento / tarea:** pedido del usuario: rutas por carreteras reales, con motor propio, y que el
+  optimizador use esas distancias (las rectas podían estar sesgando los resultados).
+- **Qué se hizo:**
+  - **Motor:** `pyvalhalla` (Valhalla dentro de Python, sin Docker ni servidor) con el extracto de Colombia de
+    Geofabrik (335,6 MB en `datos/osm/`), mapas construidos en `data/valhalla/tiles/` (~450 MB, 72 s) con
+    `scripts/construir_mapa_vial.py`. Perfil `bus`.
+  - `app/services/carretera.py`: matriz km/segundos y polilínea; cache SQLite (`data/cache/carretera.db`,
+    regenerable) con huella del mapa (si se reconstruye, la cache se descarta sola); promedia los dos
+    sentidos de cada par (los algoritmos asumen simetría); par sin ruta = inalcanzable.
+  - `app/services/distancia.py`: nueva `Metrica` (modo `carretera` o `haversine`). El optimizador mide en
+    «km equivalentes» = minutos del motor × velocidad configurada, así sus límites no cambian de forma y en
+    carretera significan «los minutos del motor caben en el tiempo máximo». Los km y minutos reportados son
+    los reales. `simulador_rutas`, `optimizador_milp`, `orden_paradas`, `baseline_orden` y `recorrido` ya no
+    llaman a haversine para medir rutas (siguen usándolo para geometría pura: centroide y atípicos).
+  - Si no hay mapa vial o el motor falla: línea recta + advertencia en la corrida; nunca falla por eso.
+  - Esquema **v3**: `corrida_rutas.geometria` (JSON, NULL en corridas viejas); `parametros.modo_distancia`.
+    La migración es idempotente y las bases sin versión se aceptan aunque les falte la columna que una
+    migración agrega (`Migracion.agrega`; antes habrían sido rechazadas).
+  - Mapa: dibuja el trazado por calles de la corrida; sin geometría, líneas rectas como antes.
+- **Por qué (y alternativas):** motor propio = sin límites de uso, sin enviar coordenadas a terceros y sin
+  internet. Docker/OSRM descartado: no está instalado y pide WSL/admin. Cambiar solo el dibujo descartado: el
+  optimizador decidía con distancias irreales.
+- **Resultados con datos reales (los 3 fincas, 471 personas):**
+  | | Línea recta | Carretera |
+  |---|---|---|
+  | Rutas / buses | 15 / 15 | 15 / 15 |
+  | Costo total | 6.361.000 | 6.361.000 |
+  | Km medio por ruta | 15,5 | 25,5 (×1,7; entre ×0,83 y ×2,37) |
+  | Minutos medios / máximo | 37,3 / 58,4 | 31,7 / 58,5 |
+  | Rutas con el mismo conjunto de paraderos | 5 de 15 | 5 de 15 |
+  El costo y el número de buses **no cambian**, así que la conclusión económica se mantiene; **la composición
+  de 10 de 15 rutas sí cambia**. Otros hallazgos: (1) los km reales son ~70 % mayores que los rectos; (2) el
+  motor da tiempos más cortos que los 25 km/h supuestos (Valhalla usa velocidades de vía), así que ese
+  supuesto absorbía el rodeo: conviene calibrar `carretera_factor_tiempo` con tiempos reales de los buses;
+  (3) la heurística de orden de paradas empeora con la métrica de calles: gap medio 0,38 % → 1,08 %, máximo
+  4,38 % → 14,47 %, aunque sigue en el óptimo en 12/14 rutas. La referencia de AGENTS.md ahora trae ambas.
+- **Archivos tocados:** `app/services/{carretera,distancia,simulador_rutas,optimizador_milp,orden_paradas,
+  baseline_orden,simulacion}.py`, `app/db/{modelos,migraciones,esquema}.py`, `app/schemas/simulador.py`,
+  `app/repository/corridas.py`, `app/core/config.py`, `scripts/construir_mapa_vial.py`, `requirements.txt`,
+  `frontend/src/app/{core/models.ts,shared/mapa-ruta.ts,shared/mapa-ruta.spec.ts}`, `docs/CONTRATO_API.md`,
+  `AGENTS.md`, `tests/{conftest,test_carretera,test_migraciones}.py`, `tests/web/{test_carretera_api,
+  test_importar_simular,test_revision}.py`.
+- **Impacto:** esquema v2 → v3 (copia previa automática); contrato ampliado (`modo_distancia`, `geometria`);
+  por defecto la app usa carretera. Las pruebas fuerzan línea recta (`tests/conftest.py`) y prueban carretera
+  con un motor falso; el modo línea recta sigue dando resultados idénticos (pruebas de caracterización).
+- **Verificación:** pytest verde y ruff limpio; frontend con pruebas y build; baseline en línea recta
+  reproduce 12/14, 0,38 %, 4,38 %; en el navegador, con una base desechable, el mapa dibuja el recorrido por
+  calles sobre el terreno.
+- **Horas:** estimadas 20 a 28 · reales ~4
+- **Pendientes / riesgos:** (1) calibrar el factor de tiempo con datos reales; (2) mejorar la heurística de
+  orden de paradas para calles (p. ej. Or-opt) y medir contra el baseline; (3) OSM rural puede tener vías
+  faltantes: un paradero sin calle cercana (radio 300 m) queda inalcanzable y sale «sin servicio»; (4) sin
+  tráfico ni hora pico; (5) sentidos únicos promediados; (6) `data/valhalla/` pesa ~450 MB y hay que
+  reconstruirlo para actualizar calles; (7) `data/app.db` no se tocó en este cambio.
+- **Commit:** pendiente.
+
 ### BIT-013 · 2026-12-07 · Mapa de rutas con fondo de terreno (Leaflet + teselas gratuitas)
 - **Tipo:** mejora (frontend + seguridad)
 - **Requerimiento / tarea:** pedido del usuario: ver el terreno de fondo bajo las rutas, con algo gratuito.

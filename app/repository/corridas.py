@@ -57,6 +57,6 @@ def a_completa(db: Session, c: Corrida) -> dict:
                    "finca_nombre": r.finca_nombre if r.finca_nombre is not None else vivas_f.get(r.finca_id),
                    "paraderos": [paradero(p) for p in r.paraderos], "personas": r.personas, "km": r.km,
                    "minutos_max": r.minutos_max, "tipo_bus": r.tipo_bus, "capacidad": r.capacidad,
-                   "buses": r.buses, "costo_total": r.costo_total} for r in c.rutas],
+                   "buses": r.buses, "costo_total": r.costo_total, "geometria": r.geometria} for r in c.rutas],
         "sin_servicio": [sin(s) for s in c.sin_servicio],
     }

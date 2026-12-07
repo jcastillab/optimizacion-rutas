@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from app.services.distancia import haversine_km
+from app.services.distancia import metrica
 
 
 @dataclass(frozen=True)
@@ -75,9 +75,11 @@ def construir_rutas(
     Devuelve ``([(ruta, km_total), ...], sin_servicio)``.
     """
     max_km = velocidad_kmh * tiempo_max_min / 60
+    m = metrica(velocidad_kmh)
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+    m.precargar([*coords.values(), destino])
     carga = dict(zip(dem["parada_id"], dem["personas"]))
-    sin_servicio = [p for p, c in coords.items() if haversine_km(c, destino) > max_km]
+    sin_servicio = [p for p, c in coords.items() if m.d(c, destino) > max_km]
 
     # km y costo dependen solo de la secuencia: _fusionar_mejor y _reubicar vuelven a evaluar las
     # mismas rutas (y las mismas concatenaciones) en cada iteración, así que se memorizan.
@@ -88,8 +90,8 @@ def construir_rutas(
     def km_de(ruta: list[int]) -> float:
         clave = tuple(ruta)
         if clave not in memo_km:
-            tramos = sum(haversine_km(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
-            memo_km[clave] = tramos + haversine_km(coords[ruta[-1]], destino)
+            tramos = sum(m.d(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
+            memo_km[clave] = tramos + m.d(coords[ruta[-1]], destino)
         return memo_km[clave]
 
     def costo_de(ruta: list[int]) -> float:
@@ -120,14 +122,16 @@ def construir_rutas_voraz(
     """
     max_km = velocidad_kmh * tiempo_max_min / 60
     cap = max(b.capacidad for b in buses)
+    m = metrica(velocidad_kmh)
     c = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+    m.precargar([*c.values(), destino])
     carga = dict(zip(dem["parada_id"], dem["personas"]))
-    sin = [p for p in c if haversine_km(c[p], destino) > max_km]
+    sin = [p for p in c if m.d(c[p], destino) > max_km]
     libres = {p for p in c if p not in sin}
 
     def km(r):
-        return (sum(haversine_km(c[a], c[b]) for a, b in itertools.pairwise(r))
-                + haversine_km(c[r[-1]], destino))
+        return (sum(m.d(c[a], c[b]) for a, b in itertools.pairwise(r))
+                + m.d(c[r[-1]], destino))
 
     rutas = []
     while libres:
@@ -135,7 +139,7 @@ def construir_rutas_voraz(
         libres.discard(ruta[0])
         total = carga[ruta[0]]
         while True:
-            cand = sorted(libres, key=lambda q: (haversine_km(c[ruta[-1]], c[q]), q))
+            cand = sorted(libres, key=lambda q: (m.d(c[ruta[-1]], c[q]), q))
             nuevo = next((q for q in cand
                           if total + carga[q] <= cap and km(ruta + [q]) <= max_km), None)
             if nuevo is None:
@@ -227,14 +231,18 @@ def simular(
         raise ValueError(f"metodo desconocido: {metodo!r} (use 'heuristica' o 'milp')")
     dem = demanda_por_paradero(empleados, paradas)
     buses = catalogo_buses(tarifas)
+    m = metrica(velocidad_kmh)
     filas, sin = [], []
     for cod, destino in destinos.items():
         d = dem[dem["cod_nivel2"] == cod]
         rutas, sin_servicio = construir(d, destino, velocidad_kmh, tiempo_max_min, buses)
         por_id = d.set_index("parada_id")
-        for ruta, km in rutas:
+        for ruta, _equiv in rutas:
             personas = int(por_id.loc[ruta, "personas"].sum())
             bus, n, costo = elegir_bus(personas, buses)
+            # km y minutos reales del recorrido (en carretera, ``_equiv`` son minutos × velocidad)
+            puntos = [(por_id.at[p, "lat"], por_id.at[p, "lon"]) for p in ruta] + [destino]
+            km, minutos = m.recorrido(puntos)
             filas.append({
                 "ruta_simulada": len(filas) + 1,
                 "finca": cod,
@@ -242,7 +250,7 @@ def simular(
                 "parada_ids": " ".join(str(p) for p in ruta),
                 "personas": personas,
                 "km": round(km, 2),
-                "minutos_max": round(km / velocidad_kmh * 60, 1),
+                "minutos_max": round(minutos, 1),
                 "tipo_bus": bus.tipo,
                 "capacidad": bus.capacidad,
                 "buses": n,

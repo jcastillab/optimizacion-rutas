@@ -8,3 +8,4 @@ highspy==1.15.1
 pytest==9.1.1
 sqlalchemy==2.1.6
 httpx==0.28.1
+pyvalhalla==3.9.3

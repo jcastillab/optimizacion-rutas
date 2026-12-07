@@ -23,6 +23,18 @@ describe('geometria', () => {
   });
 });
 
+describe('geometria por calles', () => {
+  it('usa el recorrido de la corrida si viene completo y lo ignora si trae valores inválidos', () => {
+    const base = ruta([{ id: 1, nombre: 'A', lat: 4.8, lon: -74.2 }]);
+    const calles: [number, number][] = [[4.8, -74.2], [4.81, -74.19], [4.82, -74.18]];
+    expect(geometria({ ...base, geometria: calles }, null).calles).toEqual(calles);
+    expect(geometria({ ...base, geometria: null }, null).calles).toBeNull();
+    expect(geometria({ ...base, geometria: [] }, null).calles).toBeNull();
+    expect(geometria({ ...base, geometria: [[NaN, 0]] }, null).calles).toBeNull();
+    expect(geometria(base, null).calles).toBeNull();
+  });
+});
+
 describe('CAPAS', () => {
   it('son servidores gratuitos por https, con atribución y sin llaves en la URL', () => {
     expect(CAPAS.length).toBeGreaterThanOrEqual(3);

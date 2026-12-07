@@ -14,13 +14,16 @@ from app.core.config import settings
 from app.core.errores import Validacion
 from app.db.modelos import Corrida, Finca, Paradero, Parametro, Persona, TipoBus
 from app.repository import corridas as repo
+from app.services.distancia import metrica
 from app.services.simulador_rutas import simular
 
 ADVERTENCIAS_FIJAS = [
     ("Comparación orientativa: la red actual se calcula como la suma de las tarifas REGULAR suponiendo un bus "
      "por fila de tarifa; no está confirmado con el proveedor."),
-    "Distancias en línea recta (haversine); el recorrido real por carretera es mayor.",
 ]
+AVISO_RECTA = "Distancias en línea recta (haversine); el recorrido real por carretera es mayor."
+AVISO_CARRETERA = ("Distancias y tiempos por carretera (OpenStreetMap, perfil de bus, sin tráfico): son "
+                   "estimaciones del mapa, no tiempos medidos de los buses.")
 
 
 def _inactivos(db: Session) -> dict[str, int]:
@@ -68,14 +71,23 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
                             "capacidad": [b.capacidad for b in buses], "tarifa": [b.costo for b in buses]})
     destinos = {i: (fincas[i].lat, fincas[i].lon) for i in sorted(set(empleados["cod_nivel2"]))}
 
+    medida = metrica(velocidad)
     rutas, sin = simular(empleados, paradas, tarifas, velocidad, tiempo, destinos)
 
     def snap(i: int) -> dict:
         return {"id": i, "nombre": paraderos[i].nombre, "lat": paraderos[i].lat, "lon": paraderos[i].lon}
 
+    def geometria(r) -> list[list[float]] | None:
+        if medida.modo != "carretera":
+            return None
+        puntos = [(paraderos[int(x)].lat, paraderos[int(x)].lon) for x in r.parada_ids.split()]
+        puntos.append(destinos[int(r.finca)])
+        return [[lat, lon] for lat, lon in medida.geometria(puntos)]
+
     filas = [{"ruta_simulada": int(r.ruta_simulada), "finca_id": int(r.finca),
               "finca_nombre": fincas[int(r.finca)].nombre,
-              "paraderos": [snap(int(x)) for x in r.parada_ids.split()], "personas": int(r.personas),
+              "paraderos": [snap(int(x)) for x in r.parada_ids.split()], "geometria": geometria(r),
+              "personas": int(r.personas),
               "km": float(r.km), "minutos_max": float(r.minutos_max), "tipo_bus": r.tipo_bus,
               "capacidad": int(r.capacidad), "buses": int(r.buses), "costo_total": float(r.costo_total)}
              for r in rutas.itertuples()]
@@ -87,7 +99,8 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     costo = sum(f["costo_total"] for f in filas)
     parametros = {p.clave: p.valor for p in db.scalars(select(Parametro))}
     red = float(parametros["costo_red_actual"]) if "costo_red_actual" in parametros else None
-    advertencias = [*ADVERTENCIAS_FIJAS, *_advertencias_del_import(parametros)]
+    advertencias = [*ADVERTENCIAS_FIJAS, medida.aviso or (AVISO_CARRETERA if medida.modo == "carretera" else AVISO_RECTA),
+                    *_advertencias_del_import(parametros)]
     inactivos = _inactivos(db)
     diferencia = None
     if not filas:
@@ -122,7 +135,8 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         "personas_sin_paradero": len(personas) - len(con_paradero),
         "advertencias": advertencias,
     }
-    return {"parametros": {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo}, "resumen": resumen,
+    return {"parametros": {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo},
+            "resumen": resumen,
             "rutas": filas, "sin_servicio": filas_sin}
 
 

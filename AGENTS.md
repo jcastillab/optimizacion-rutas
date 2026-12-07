@@ -18,9 +18,13 @@ un reporte de reconciliación.
    archivo fuente y óptimo exacto en rutas chicas; métrica `distancia_km` y
    gap % contra el óptimo (skill `protocolo-matematico`, sección
    optimización combinatoria).
-3. **La distancia se calcula solo en `app/services/distancia.py`** (haversine,
-   línea recta). Si se pasa a distancia por carretera (OSRM u otro), el cambio
-   queda contenido ahí.
+3. **La distancia se calcula solo en `app/services/distancia.py`.** Dos modos
+   (`modo_distancia` en config): `carretera` (por defecto; calles reales con el
+   motor local Valhalla sobre OpenStreetMap, `app/services/carretera.py`) y
+   `haversine` (línea recta, también el respaldo si no hay mapa vial). El
+   optimizador usa `metrica(velocidad).d()`, que en carretera son los minutos del
+   motor expresados en km a la velocidad configurada; los km reales salen de
+   `.km()`. Ningún otro módulo calcula distancias entre paraderos.
 4. **El orden de visita no puede leer el orden real ejecutado** (los datos
    fuente no lo traen; si algún día lo traen, es "leakage": va como columna de
    evaluación, nunca como insumo del optimizador).
@@ -123,11 +127,12 @@ scripts/             CLIs: run_etl, build_map, mapa_rutas, cruce_fincas, simular
                      comparar_metodos, evaluar_baseline, crear_admin, iniciar_app
 tests/               pytest (tests/web = API con base SQLite temporal)
 datos/               Insumos crudos, no versionado: maestro y posiciones (.xlsx), fincas
-                     (.kml) y orden_paradas.xlsx (plantilla para anotar el orden real
+                     (.kml), osm/ (extracto de OpenStreetMap, .pbf) y orden_paradas.xlsx (plantilla para anotar el orden real
                      de paradas; solo para evaluar, regla 4)
 data/                No versionado. Regenerable: processed/ (run_etl), reporte_reconciliacion.md,
                      simulador/, cruce/ (cruce_fincas), mapa_rutas.html (build_map),
-                     mapa_rutas_excel.html y mapa_ruta_ejemplo.html (mapa_rutas).
+                     mapa_rutas_excel.html y mapa_ruta_ejemplo.html (mapa_rutas),
+                     valhalla/ (mapa vial: construir_mapa_vial) y cache/ (distancias por carretera).
                      No regenerable: app.db, cobertura/, demo/
 manual/              Manuales para personas (skill estilo-documentacion)
 ```
@@ -143,6 +148,10 @@ manual/              Manuales para personas (skill estilo-documentacion)
 
 # ETL: datos/*.xlsx -> data/processed/*.csv + data/reporte_reconciliacion.md
 .\venv\Scripts\python.exe scripts\run_etl.py
+
+# Mapa vial local para distancias por carretera (una vez; ~335 MB de descarga con --descargar,
+# ~450 MB de mapas en data/valhalla/). Sin él la app usa línea recta y lo avisa en cada corrida:
+.\venv\Scripts\python.exe scripts\construir_mapa_vial.py [--descargar]
 
 # Mapa interactivo de recorridos: data/processed -> data/mapa_rutas.html
 .\venv\Scripts\python.exe scripts\build_map.py
@@ -174,7 +183,9 @@ cd frontend; npm install; npm run build; cd ..
    y `data/mapa_rutas.html` abre con todas las rutas.
 3. Si tocaste el orden de paradas: corre `scripts\evaluar_baseline.py` antes y
    después y reporta el gap medio/máximo y las rutas en el óptimo. Referencia
-   2026-10-23: 12/14 rutas en el óptimo, gap medio 0,38 %, máximo 4,38 %.
+   2026-10-23 (línea recta, `TRANSPORTE_MODO_DISTANCIA=haversine`): 12/14 rutas en el
+   óptimo, gap medio 0,38 %, máximo 4,38 %. Por carretera (2026-12-07): 12/14, gap medio
+   1,08 %, máximo 14,47 % (la heurística pierde calidad con la métrica de calles).
 
 ## Cómo se trabaja aquí
 

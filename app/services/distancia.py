@@ -1,8 +1,16 @@
 """Cálculo de distancias entre coordenadas (lat, lon) en grados.
 
-Usa la fórmula de haversine (línea recta sobre la esfera terrestre). Es el
-único punto de cálculo de distancia del proyecto: si más adelante se pasa a
-ruteo por carretera (OSRM u otro), el cambio queda contenido aquí.
+Es el único punto de cálculo de distancia del proyecto (regla 3 de AGENTS.md). Dos modos, según
+``settings.modo_distancia``:
+
+- ``haversine``: línea recta sobre la esfera terrestre.
+- ``carretera``: calles reales con el motor local de ``carretera.py``. Si el motor no existe o falla,
+  se cae a línea recta y la ``Metrica`` lo dice en ``aviso`` (quien muestre resultados debe mostrarlo).
+
+El optimizador no mide en km sino en **km equivalentes** (``Metrica.d``): minutos de viaje × velocidad
+configurada. Así sus límites ("la ruta cabe en velocidad × tiempo") siguen siendo los mismos y en
+carretera equivalen exactamente a "los minutos del motor caben en el tiempo máximo". ``Metrica.km``
+es la distancia real, para reportar.
 """
 
 from __future__ import annotations
@@ -26,9 +34,97 @@ def haversine_km(a: Coord, b: Coord) -> float:
     return 2 * RADIO_TIERRA_KM * math.asin(math.sqrt(h))
 
 
+class Metrica:
+    """Medida de distancia activa. ``d``: costo del optimizador; ``km``: distancia real; ``min``: minutos."""
+
+    aviso: str | None = None
+    modo = "haversine"
+
+    def __init__(self, velocidad_kmh: float):
+        self.velocidad_kmh = velocidad_kmh
+
+    def km(self, a: Coord, b: Coord) -> float:
+        return haversine_km(a, b)
+
+    def min(self, a: Coord, b: Coord) -> float:
+        return self.km(a, b) / self.velocidad_kmh * 60
+
+    def d(self, a: Coord, b: Coord) -> float:
+        return self.km(a, b)
+
+    def recorrido(self, coords: Sequence[Coord]) -> tuple[float, float]:
+        """``(km, minutos)`` reales de recorrer ``coords`` en orden."""
+        km = sum(self.km(a, b) for a, b in itertools.pairwise(coords))
+        return km, km / self.velocidad_kmh * 60
+
+    def precargar(self, coords: Sequence[Coord]) -> None:
+        """Deja listos los pares entre ``coords`` (en línea recta no hay nada que preparar)."""
+
+    def geometria(self, coords: Sequence[Coord]) -> list[Coord] | None:
+        """Polilínea del recorrido por ``coords``; ``None`` si no hay (línea recta: se dibuja uniendo puntos)."""
+        return None
+
+
+class MetricaCarretera(Metrica):
+    modo = "carretera"
+
+    def __init__(self, velocidad_kmh: float, via):
+        super().__init__(velocidad_kmh)
+        self._via = via
+
+    def km(self, a: Coord, b: Coord) -> float:
+        return self._via.km(a, b)
+
+    def min(self, a: Coord, b: Coord) -> float:
+        return self._via.minutos(a, b)
+
+    def d(self, a: Coord, b: Coord) -> float:
+        return self._via.minutos(a, b) * self.velocidad_kmh / 60
+
+    def recorrido(self, coords: Sequence[Coord]) -> tuple[float, float]:
+        pares = list(itertools.pairwise(coords))
+        return sum(self.km(a, b) for a, b in pares), sum(self.min(a, b) for a, b in pares)
+
+    def precargar(self, coords: Sequence[Coord]) -> None:
+        self._via.precargar(list(coords))
+
+    def geometria(self, coords: Sequence[Coord]) -> list[Coord] | None:
+        return self._via.geometria(list(coords))
+
+
+def metrica(velocidad_kmh: float | None = None) -> Metrica:
+    """La medida del modo activo; ``velocidad_kmh`` por defecto, la de config."""
+    from app.core.config import settings
+    from app.services import carretera
+
+    v = velocidad_kmh or settings.velocidad_bus_kmh
+    if settings.modo_distancia == "carretera":
+        motivo = carretera.motor_disponible()
+        if motivo is None:
+            return MetricaCarretera(v, carretera.obtener())
+        m = Metrica(v)
+        m.aviso = f"Distancias en línea recta: {motivo}."
+        return m
+    return Metrica(v)
+
+
 def distancia_total_km(coords: Sequence[Coord]) -> float:
-    """Suma de los tramos consecutivos de una secuencia ordenada de coordenadas."""
-    return sum(haversine_km(a, b) for a, b in itertools.pairwise(coords))
+    """Suma de los tramos consecutivos de una secuencia ordenada (km reales del modo activo)."""
+    m = metrica()
+    m.precargar(coords)
+    return sum(m.km(a, b) for a, b in itertools.pairwise(coords))
+
+
+def matriz_km(coords: Sequence[Coord]) -> list[list[float]]:
+    """Matriz simétrica de km reales del modo activo."""
+    m = metrica()
+    m.precargar(coords)
+    n = len(coords)
+    out = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            out[i][j] = out[j][i] = m.km(coords[i], coords[j])
+    return out
 
 
 def matriz_haversine_km(coords: Sequence[Coord]) -> list[list[float]]:

@@ -124,7 +124,7 @@ maestro no cruzan con el catálogo de rutas.
 
 ```json
 {"id": 7, "creada": "...", "usuario": "ana",
- "parametros": {"velocidad_kmh": 25, "tiempo_max_min": 60},
+ "parametros": {"velocidad_kmh": 25, "tiempo_max_min": 60, "modo_distancia": "carretera"},
  "resumen": {"rutas": 14, "buses": 14, "personas": 413, "costo_total": 5840000,
              "costo_red_actual": 6604600, "diferencia_pct": -11.6,
              "personas_sin_servicio": 2, "personas_sin_paradero": 0,
@@ -134,11 +134,21 @@ maestro no cruzan con el catálogo de rutas.
  "rutas": [{"ruta_simulada": 1, "finca_id": 1, "finca_nombre": "YARUMO",
             "paraderos": [{"id": 3, "nombre": "A", "lat": 4.7, "lon": -74.2}],
             "personas": 40, "km": 18.2, "minutos_max": 43.7,
-            "tipo_bus": "BUS", "capacidad": 40, "buses": 1, "costo_total": 458000}],
+            "tipo_bus": "BUS", "capacidad": 40, "buses": 1, "costo_total": 458000,
+            "geometria": [[4.7, -74.2], [4.71, -74.19]]}],
  "sin_servicio": [{"finca_id": 1, "finca_nombre": "YARUMO", "paradero_id": 9,
                    "paradero_nombre": "B", "lat": 4.9, "lon": -74.0, "personas": 2}]}
 ```
 
+- **Distancia (`parametros.modo_distancia`).** `carretera`: calles reales con el motor local
+  (Valhalla sobre OpenStreetMap, perfil de bus, sin tráfico; `scripts/construir_mapa_vial.py`). El tiempo de
+  cada tramo lo da el motor (× `carretera_factor_tiempo`) y **reemplaza** a km ÷ `velocidad_kmh`: en este modo
+  `velocidad_kmh` solo fija la escala interna y no cambia qué rutas caben; `tiempo_max_min` sí. Los sentidos
+  únicos se promedian (A→B y B→A) para el optimizador. `km` y `minutos_max` son los reales del recorrido y
+  `rutas[].geometria` es el trazado por calles `[[lat, lon], ...]` hasta la finca. `haversine`: línea recta,
+  `geometria` es `null`. Si el motor no existe o falla, la corrida se calcula en línea recta
+  (`modo_distancia: "haversine"`) y una `advertencia` lo explica; nunca falla por eso. Corridas anteriores:
+  `modo_distancia` ausente y `geometria` `null`.
 - `costo_red_actual` es `null` si no se importaron los datos (no hay tarifas). `rutas[].paraderos`
   va en orden de visita.
 - Indicadores en `resumen` (corridas nuevas; `null` si no hay personas servidas):
@@ -203,7 +213,7 @@ maestro no cruzan con el catálogo de rutas.
 | `personas` | id, identificacion único, nombre, paradero_id FK null, finca_id FK, activo |
 | `tipos_bus` | id, tipo único, capacidad, costo, activo |
 | `corridas` | id, usuario_id FK, creada, parametros (JSON), resumen (JSON) |
-| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total |
+| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
 | `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
 | `trabajos` | id, usuario_id FK, tipo (`simulacion`), estado (`pendiente`/`ejecutando`/`terminado`/`error`), parametros (JSON), creado, iniciado, terminado, corrida_id (sin FK: la corrida puede borrarse), error |
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
@@ -212,7 +222,7 @@ maestro no cruzan con el catálogo de rutas.
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b). Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`. Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;

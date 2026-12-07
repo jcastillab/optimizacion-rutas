@@ -6,14 +6,14 @@ camino abierto (sin destino fijo) con:
    centroide de la ruta.
 2. Mejora 2-opt para camino abierto, para quitar cruces evidentes.
 
-Todo sobre distancia haversine (ver ``distancia.py``). Es una estimación.
+Distancias según ``distancia.py`` (carretera o línea recta, según el modo activo). Es una estimación.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-from app.services.distancia import Coord, haversine_km, matriz_haversine_km
+from app.services.distancia import Coord, haversine_km, matriz_km
 
 _EPSILON = 1e-9
 
@@ -30,7 +30,7 @@ def ordenar_paradas(coords: Sequence[Coord]) -> list[int]:
     )
     inicio = max(range(n), key=lambda i: haversine_km(coords[i], centroide))
 
-    dist = matriz_haversine_km(coords)
+    dist = matriz_km(coords)
     pendientes = set(range(n)) - {inicio}
     ruta = [inicio]
     while pendientes:

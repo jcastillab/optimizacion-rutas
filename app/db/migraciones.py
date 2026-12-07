@@ -47,6 +47,8 @@ class Migracion:
     version: int
     descripcion: str
     aplicar: Callable[[Connection], None]
+    # Columnas ("tabla.columna") que agrega: una base sin versión se acepta aunque aún no las tenga.
+    agrega: tuple[str, ...] = ()
 
 
 def _v2(con: Connection) -> None:
@@ -70,7 +72,17 @@ def _v2(con: Connection) -> None:
         )""")
 
 
-MIGRACIONES: list[Migracion] = [Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2)]
+def _v3(con: Connection) -> None:
+    """Carretera: recorrido por calles de cada ruta de una corrida (NULL en las anteriores)."""
+    columnas = [f[1] for f in con.exec_driver_sql("PRAGMA table_info(corrida_rutas)").fetchall()]
+    if "geometria" not in columnas:  # idempotente, como _v2
+        con.exec_driver_sql("ALTER TABLE corrida_rutas ADD COLUMN geometria JSON")
+
+
+MIGRACIONES: list[Migracion] = [
+    Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2),
+    Migracion(3, "corrida_rutas.geometria (recorrido por calles)", _v3, agrega=("corrida_rutas.geometria",)),
+]
 
 
 def version_esperada() -> int:
@@ -140,9 +152,9 @@ def preparar_base(engine: Engine) -> None:
         raise RuntimeError(
             f"La base de datos es de una versión más nueva ({actual}) que esta aplicación ({esperada}). "
             "Actualiza la aplicación; no hay migraciones hacia atrás.")
-    if actual == 0:  # base anterior a este sistema: debe coincidir con los modelos actuales
+    if actual == 0:  # base anterior a este sistema: debe coincidir con los modelos, salvo lo que las migraciones agregan
         Base.metadata.create_all(engine)  # tablas que se hayan añadido después de la base
-        verificar_esquema(engine)
+        verificar_esquema(engine, frozenset(c for m in MIGRACIONES for c in m.agrega))
         _fijar_version(engine, VERSION_BASE)
         actual = VERSION_BASE
     pendientes = sorted((m for m in MIGRACIONES if m.version > actual), key=lambda m: m.version)

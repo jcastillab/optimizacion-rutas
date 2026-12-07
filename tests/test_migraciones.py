@@ -10,7 +10,8 @@ from app.db.base import Base, crear_engine
 from app.db.migraciones import Migracion, preparar_base, version_esperada
 
 USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_version_base",
-                   "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos"}
+                   "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos",
+                   "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas"}
 
 
 @pytest.fixture(autouse=True)
@@ -187,3 +188,27 @@ def test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos(tmp_path, s
         assert anterior.execute("PRAGMA user_version").fetchone()[0] == 1
     finally:
         anterior.close()
+
+
+@pytest.mark.parametrize("sellada", [0, 2], ids=["sin_version", "version_2"])
+def test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas(tmp_path, sellada):
+    """Carretera: ``corrida_rutas.geometria``. Una base vieja (con o sin versión) con corridas la recibe en NULL."""
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("ALTER TABLE corrida_rutas DROP COLUMN geometria")  # el esquema de antes
+        con.exec_driver_sql("INSERT INTO usuarios (usuario, nombre, clave_hash, rol, activo, creado) "
+                            "VALUES ('u', 'U', 'x', 'admin', 1, '2026-01-01')")
+        con.exec_driver_sql("INSERT INTO corridas (usuario_id, creada, parametros, resumen) "
+                            "VALUES (1, '2026-01-01', '{}', '{}')")
+        con.exec_driver_sql("INSERT INTO corrida_rutas (corrida_id, ruta_simulada, finca_id, paraderos, personas, "
+                            "km, minutos_max, tipo_bus, capacidad, buses, costo_total) "
+                            "VALUES (1, 1, 1, '[]', 5, 2.5, 10, 'BUS', 40, 1, 100)")
+        con.commit()
+    mig._fijar_version(e, sellada)
+    assert "geometria" not in _columnas(e, "corrida_rutas")
+    preparar_base(e)
+    assert "geometria" in _columnas(e, "corrida_rutas") and _version(e) == version_esperada() >= 3
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT personas, km, geometria FROM corrida_rutas").one() == (5, 2.5, None)
+    assert _respaldos(tmp_path)  # hubo copia previa

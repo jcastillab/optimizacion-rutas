@@ -15,6 +15,8 @@ export interface Resumen {
 export interface RutaSimulada {
   ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;
   minutos_max: number; tipo_bus: string; capacidad: number; buses: number; costo_total: number;
+  /** Recorrido por calles [lat, lon]; null si se calculó en línea recta o la corrida es anterior. */
+  geometria?: [number, number][] | null;
 }
 export interface SinServicio {
   finca_id: number; paradero_id: number; personas: number;
@@ -23,7 +25,7 @@ export interface SinServicio {
 }
 export interface Corrida {
   id: number; creada: string; usuario: string;
-  parametros: { velocidad_kmh: number; tiempo_max_min: number };
+  parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera' };
   resumen: Resumen; rutas?: RutaSimulada[]; sin_servicio?: SinServicio[];
 }
 export interface Trabajo {

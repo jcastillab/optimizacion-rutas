@@ -23,6 +23,8 @@ export interface Geometria {
   finca: { nombre: string; lat: number; lon: number } | null;
   /** Paraderos de la ruta sin coordenadas (corridas viejas cuyo paradero ya no existe). */
   sinCoordenadas: number;
+  /** Recorrido por calles, si la corrida lo trae; si no, se une con líneas rectas. */
+  calles: [number, number][] | null;
 }
 
 const esNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -32,7 +34,8 @@ export function geometria(r: RutaSimulada, finca: Pick<Finca, 'nombre' | 'lat' |
   const paradas = r.paraderos
     .map((p, i) => ({ n: i + 1, nombre: p.nombre ?? `Paradero #${p.id}`, lat: p.lat, lon: p.lon }))
     .filter((p): p is { n: number; nombre: string; lat: number; lon: number } => esNum(p.lat) && esNum(p.lon));
-  return { paradas, finca: finca && esNum(finca.lat) && esNum(finca.lon) ? finca : null, sinCoordenadas: r.paraderos.length - paradas.length };
+  const calles = r.geometria?.length && r.geometria.every((p) => esNum(p[0]) && esNum(p[1])) ? r.geometria : null;
+  return { paradas, finca: finca && esNum(finca.lat) && esNum(finca.lon) ? finca : null, sinCoordenadas: r.paraderos.length - paradas.length, calles };
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -57,7 +60,9 @@ const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
       @if (geo(); as g) {
         @if (!g.paradas.length && !g.finca) { <p class="nota">Esta ruta no tiene coordenadas para dibujar.</p> }
         @else {
-          <p class="nota">Orden de recogida: números 1 a {{ g.paradas.length }}. Línea continua: recorrido entre paraderos; punteada: último tramo a la finca (cuadro rosa). Líneas rectas, no son las calles. Cambia el fondo (terreno, satélite, calles) con el control de la esquina del mapa.
+          <p class="nota">Orden de recogida: números 1 a {{ g.paradas.length }}. @if (g.calles) { Línea: recorrido por calles (mapa de OpenStreetMap, sin tráfico) hasta la finca (cuadro rosa). }
+            @else { Línea continua: recorrido entre paraderos; punteada: último tramo a la finca (cuadro rosa). Líneas rectas, no son las calles; esta corrida se calculó en línea recta. }
+            Cambia el fondo (terreno, satélite, calles) con el control de la esquina del mapa.
             @if (g.sinCoordenadas) { <br />{{ g.sinCoordenadas }} paradero(s) sin coordenadas no se dibujan. }
           </p>
         }
@@ -110,7 +115,8 @@ export class MapaRuta implements OnDestroy {
     this.dibujo?.remove();
     const grupo = (this.dibujo = L.layerGroup().addTo(this.mapa));
     const puntos: L.LatLngTuple[] = g.paradas.map((p) => [p.lat, p.lon]);
-    if (puntos.length > 1) L.polyline(puntos, { color: '#047E77', weight: 4 }).addTo(grupo);
+    if (g.calles) L.polyline(g.calles, { color: '#047E77', weight: 5, opacity: 0.9 }).addTo(grupo);
+    else if (puntos.length > 1) L.polyline(puntos, { color: '#047E77', weight: 4 }).addTo(grupo);
     for (const p of g.paradas) {
       L.marker([p.lat, p.lon], {
         icon: L.divIcon({ className: '', html: `<span class="marca-parada">${p.n}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
@@ -121,11 +127,12 @@ export class MapaRuta implements OnDestroy {
       const f: L.LatLngTuple = [g.finca.lat, g.finca.lon];
       puntos.push(f);
       const ultimo = g.paradas[g.paradas.length - 1];
-      if (ultimo) L.polyline([[ultimo.lat, ultimo.lon], f], { color: '#E64393', weight: 3, dashArray: '10 8' }).addTo(grupo);
+      if (ultimo && !g.calles) L.polyline([[ultimo.lat, ultimo.lon], f], { color: '#E64393', weight: 3, dashArray: '10 8' }).addTo(grupo);
       L.marker(f, { icon: L.divIcon({ className: '', html: '<span class="marca-finca"></span>', iconSize: [26, 26], iconAnchor: [13, 13] }),
         title: `Finca ${g.finca.nombre}`, alt: `Finca ${g.finca.nombre}` })
         .bindTooltip(`Finca ${esc(g.finca.nombre)}`, { permanent: true, direction: 'bottom', offset: [0, 12] }).addTo(grupo);
     }
+    if (g.calles) puntos.push(...g.calles);
     if (puntos.length) this.mapa.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 16 });
     this.mapa.invalidateSize();  // el contenedor pudo estar oculto al crearse
   }

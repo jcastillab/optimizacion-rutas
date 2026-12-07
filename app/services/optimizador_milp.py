@@ -20,7 +20,7 @@ import random
 import pandas as pd
 
 from app.core.config import settings
-from app.services.distancia import haversine_km
+from app.services.distancia import metrica
 from app.services.simulador_rutas import Bus, construir_rutas, elegir_bus
 
 
@@ -28,12 +28,14 @@ def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semill
                       vecinos=6, rutas_extra=()):
     """{frozenset(paraderos): (km, ruta)} con el orden de menor km por conjunto."""
     max_km = velocidad_kmh * tiempo_max_min / 60
+    m = metrica(velocidad_kmh)
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+    m.precargar([*coords.values(), destino])
     banco: dict[frozenset, tuple[float, tuple]] = {}
 
     def km_de(ruta):
-        tramos = sum(haversine_km(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
-        return tramos + haversine_km(coords[ruta[-1]], destino)
+        tramos = sum(m.d(coords[a], coords[b]) for a, b in itertools.pairwise(ruta))
+        return tramos + m.d(coords[ruta[-1]], destino)
 
     def agregar(ruta):
         ruta = tuple(ruta)
@@ -44,7 +46,7 @@ def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semill
         if clave not in banco or km < banco[clave][0] - 1e-12:
             banco[clave] = (km, ruta)
 
-    alcanzables = [p for p, c in coords.items() if haversine_km(c, destino) <= max_km]
+    alcanzables = [p for p, c in coords.items() if m.d(c, destino) <= max_km]
     for p in alcanzables:
         agregar((p,))
     # Heurística determinista + `semillas` órdenes iniciales barajados.
@@ -61,7 +63,7 @@ def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semill
     # Rutas de 2 y 3 paraderos desde los k vecinos más cercanos.
     for p in alcanzables:
         cerca = sorted((q for q in alcanzables if q != p),
-                       key=lambda q: (haversine_km(coords[p], coords[q]), q))[:vecinos]
+                       key=lambda q: (m.d(coords[p], coords[q]), q))[:vecinos]
         for q in cerca:
             agregar((p, q))
         for q, r in itertools.permutations(cerca, 2):
@@ -161,8 +163,10 @@ def construir_rutas_milp(
     semillas = settings.milp_semillas if semillas is None else semillas
     vecinos = settings.milp_vecinos if vecinos is None else vecinos
     max_km = velocidad_kmh * tiempo_max_min / 60
+    m = metrica(velocidad_kmh)
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
-    sin_servicio = [p for p, c in coords.items() if haversine_km(c, destino) > max_km]
+    m.precargar([*coords.values(), destino])
+    sin_servicio = [p for p, c in coords.items() if m.d(c, destino) > max_km]
     cubrir = sorted(p for p in coords if p not in sin_servicio)
     if not cubrir:
         return [], sin_servicio

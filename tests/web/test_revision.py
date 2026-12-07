@@ -189,7 +189,7 @@ def test_simulacion_respeta_parametros_discriminante(admin):
     assert (base["resumen"]["personas"], base["resumen"]["personas_sin_servicio"]) == (2, 0)
     # 10 km/h * 30 min = 5 km: el paradero queda fuera de alcance
     c = admin.post("/api/simulador/ejecutar", json={"velocidad_kmh": 10, "tiempo_max_min": 30}).json()
-    assert c["parametros"] == {"velocidad_kmh": 10, "tiempo_max_min": 30}
+    assert c["parametros"] == {"velocidad_kmh": 10, "tiempo_max_min": 30, "modo_distancia": "haversine"}
     assert (c["resumen"]["personas"], c["resumen"]["personas_sin_servicio"], c["resumen"]["rutas"]) == (0, 2, 0)
 
 
