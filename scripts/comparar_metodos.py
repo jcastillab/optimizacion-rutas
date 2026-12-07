@@ -24,7 +24,7 @@ import pandas as pd
 from simular_rutas import destinos_desde_kml
 
 from app.core.config import settings
-from app.services.optimizador_milp import _resolver, construir_rutas_milp
+from app.services.optimizador_milp import construir_rutas_milp
 from app.services.simulador_rutas import (
     Bus,
     catalogo_buses,
@@ -62,9 +62,10 @@ def multi_inicio(dem, destino, velocidad_kmh, tiempo_max_min, buses, semillas=30
 
 def milp(dem, destino, tiempo_limite, buses, semillas=200):
     extra = [r for r, _ in construir_rutas_voraz(dem, destino, V, T, buses)[0]]
+    diagnostico = {}
     res = construir_rutas_milp(dem, destino, V, T, buses, tiempo_limite_s=tiempo_limite,
-                               semillas=semillas, rutas_extra=extra)
-    print(f"  [milp] {len(dem)} paraderos: {_resolver.diagnostico}")
+                               semillas=semillas, rutas_extra=extra, diagnostico=diagnostico)
+    print(f"  [milp] {len(dem)} paraderos: {diagnostico}")
     return res
 
 

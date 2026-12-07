@@ -19,14 +19,15 @@ import random
 
 import pandas as pd
 
+from app.core.config import settings
 from app.services.distancia import haversine_km
 from app.services.simulador_rutas import Bus, construir_rutas, elegir_bus
 
 
 def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semillas,
                       vecinos=6, rutas_extra=()):
-    max_km = velocidad_kmh * tiempo_max_min / 60
     """{frozenset(paraderos): (km, ruta)} con el orden de menor km por conjunto."""
+    max_km = velocidad_kmh * tiempo_max_min / 60
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
     banco: dict[frozenset, tuple[float, tuple]] = {}
 
@@ -73,11 +74,13 @@ def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semill
     return banco
 
 
-def _resolver(columnas, cubrir, tiempo_limite_s, inicial=None):
+def _resolver(columnas, cubrir, tiempo_limite_s, inicial=None, diagnostico=None):
     """Partición de conjuntos de costo mínimo. ``columnas``: [(conjunto, costo)].
 
     Devuelve los índices de las columnas elegidas. Lanza RuntimeError si no hay
     solver o no se obtiene una solución factible que cubra todo exactamente una vez.
+    Si se pasa ``diagnostico`` (un dict), se llena con ``estado``, ``gap_mip`` y
+    ``columnas`` de esta resolución (por llamada, sin estado compartido).
     """
     try:
         import highspy
@@ -122,8 +125,8 @@ def _resolver(columnas, cubrir, tiempo_limite_s, inicial=None):
             highspy.HighsModelStatus.kInterrupt, highspy.HighsModelStatus.kSolutionLimit):
         raise RuntimeError(f"HiGHS no encontró solución factible (estado: {h.modelStatusToString(estado)})")
     x = h.getSolution().col_value
-    _resolver.diagnostico = {"estado": h.modelStatusToString(estado), "gap_mip": info.mip_gap,
-                             "columnas": n}
+    if diagnostico is not None:
+        diagnostico.update(estado=h.modelStatusToString(estado), gap_mip=info.mip_gap, columnas=n)
     elegidas = [i for i, v in enumerate(x) if v > 0.5]
     cubiertos = sorted(p for i in elegidas for p in columnas[i][0])
     if cubiertos != sorted(cubrir):
@@ -138,16 +141,25 @@ def construir_rutas_milp(
     tiempo_max_min: float,
     buses: list[Bus],
     *,
-    tiempo_limite_s: float = 60,
-    semillas: int = 200,
+    tiempo_limite_s: float | None = None,
+    semillas: int | None = None,
+    vecinos: int | None = None,
     rutas_extra: list[list[int]] = (),
+    diagnostico: dict | None = None,
 ) -> tuple[list[tuple[list[int], float]], list[int]]:
     """Misma firma de retorno que ``construir_rutas``; óptimo sobre el banco de rutas.
 
     ``rutas_extra``: rutas adicionales (listas de parada_id) para el banco, p. ej.
-    de otro método; las que excedan el recorrido máximo se ignoran. El último
-    estado/gap del solver queda en ``_resolver.diagnostico``.
+    de otro método; las que excedan el recorrido máximo se ignoran.
+
+    ``tiempo_limite_s``, ``semillas`` y ``vecinos`` toman por defecto
+    ``settings.milp_*`` (regla 5: los parámetros viven en config); un valor
+    explícito gana. Si se pasa ``diagnostico`` (un dict), se llena con el
+    estado, el gap y el número de columnas de la resolución de esta llamada.
     """
+    tiempo_limite_s = settings.milp_tiempo_limite_s if tiempo_limite_s is None else tiempo_limite_s
+    semillas = settings.milp_semillas if semillas is None else semillas
+    vecinos = settings.milp_vecinos if vecinos is None else vecinos
     max_km = velocidad_kmh * tiempo_max_min / 60
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
     sin_servicio = [p for p, c in coords.items() if haversine_km(c, destino) > max_km]
@@ -157,7 +169,7 @@ def construir_rutas_milp(
     carga = dict(zip(dem["parada_id"], dem["personas"]))
 
     banco = _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semillas,
-                              rutas_extra=rutas_extra)
+                              vecinos=vecinos, rutas_extra=rutas_extra)
     # Orden estable: la salida del solver no depende del orden de inserción.
     items = sorted(banco.items(), key=lambda kv: sorted(kv[0]))
     columnas = [(c, elegir_bus(sum(carga[p] for p in c), buses)[2]) for c, _ in items]
@@ -165,5 +177,5 @@ def construir_rutas_milp(
     base = construir_rutas(dem, destino, velocidad_kmh, tiempo_max_min, buses)[0]
     pos = {c: i for i, (c, _) in enumerate(items)}
     inicial = {pos[frozenset(r)] for r, _ in base}
-    elegidas = _resolver(columnas, cubrir, tiempo_limite_s, inicial)
+    elegidas = _resolver(columnas, cubrir, tiempo_limite_s, inicial, diagnostico=diagnostico)
     return [(list(items[i][1][1]), items[i][1][0]) for i in elegidas], sin_servicio

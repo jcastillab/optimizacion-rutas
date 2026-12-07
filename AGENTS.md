@@ -7,11 +7,13 @@ un reporte de reconciliación.
 
 ## Reglas de oro
 
-1. **El "optimizador" es una heurística TSP de camino abierto, no LP.**
+1. **El orden de visita de las paradas de una ruta existente es una
+   heurística TSP de camino abierto, no LP.**
    Vecino más cercano + 2-opt sobre distancia haversine
    (`app/services/orden_paradas.py`). Cualquier cambio al algoritmo se mide
-   contra el baseline (regla 2). `pulp` ya no está: el MILP del simulador usa
-   `highspy` (HiGHS) directamente.
+   contra el baseline (regla 2). Es independiente del simulador de rutas
+   nuevas, que sí tiene una variante MILP opcional (`optimizador_milp.py`,
+   `highspy`/HiGHS directo; `pulp` ya no está) y su heurística por defecto.
 2. **Baseline obligatorio para tocar el orden de paradas**: orden original del
    archivo fuente y óptimo exacto en rutas chicas; métrica `distancia_km` y
    gap % contra el óptimo (skill `protocolo-matematico`, sección
@@ -23,8 +25,8 @@ un reporte de reconciliación.
    fuente no lo traen; si algún día lo traen, es "leakage": va como columna de
    evaluación, nunca como insumo del optimizador).
 5. **Todo parámetro vive en `app/core/config.py`**, nunca hardcodeado.
-   Deuda conocida: `UMBRAL_METROS` y `UMBRAL_NOMBRE` en
-   `scripts/cruce_fincas.py:38-39`; `max_desvio_metros` en config no se usa.
+   Deuda conocida: `max_desvio_metros` está en config pero ningún código lo lee
+   (se usará en la fusión de paraderos del plan).
 6. **FESTIVO sale solo del archivo de posiciones y no usa `ALIAS_RUTAS`**
    (el alias es para cruzar LABORAL con el maestro y buscar coordenadas). La
    fuente repite el mismo conjunto de paradas en varias rutas FDS de un

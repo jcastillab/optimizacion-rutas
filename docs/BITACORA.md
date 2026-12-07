@@ -22,6 +22,84 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-004 · 2026-12-07 · MILP: parámetros desde config (C2) y diagnóstico sin estado global (C6)
+- **Tipo:** corrección
+- **Requerimiento / tarea:** C2 y C6 del plan.
+- **Qué se hizo:**
+  - C2: `construir_rutas_milp` ahora toma `tiempo_limite_s`, `semillas` y el nuevo `vecinos` de
+    `settings.milp_*` cuando no se pasan; un argumento explícito gana. Antes había 60, 200 y 6 fijos
+    en el código y la config no se leía (regla 5 incumplida).
+  - C6: el estado/gap/columnas del solver ya no se guardan en `_resolver.diagnostico` (atributo de
+    función compartido). Se devuelven llenando un `dict` opcional `diagnostico` que pasa el llamador.
+  - `scripts/comparar_metodos.py` (único consumidor del atributo global) usa el nuevo dict.
+- **Por qué:**
+  - C2: cambiar el tiempo límite o el tamaño del banco exigía editar código, y el test de
+    `test_revision.py:344` daba falsa seguridad al comprobar solo los valores por defecto.
+  - C6: con dos corridas simultáneas (hilos de la API, o escenarios en paralelo más adelante) un
+    atributo global se pisa y una corrida leería el diagnóstico de otra.
+  - Alternativa descartada para C6: devolver una tupla `(rutas, sin, diagnostico)`; habría roto la
+    firma que usan `simular()` y los tests. El parámetro opcional de salida no rompe a nadie.
+- **Archivos tocados:** `app/services/optimizador_milp.py` (config, `vecinos`, `diagnostico`),
+  `scripts/comparar_metodos.py` (usa el dict), `tests/test_optimizador_milp.py` (+5 tests),
+  `AGENTS.md` y `docs/INFORME_CODIGO.md` (la deuda `milp_*` ya no existe).
+- **Impacto:** sin cambio de resultados ni de valores por defecto (60, 200, 6 son los mismos). No
+  toca API, esquema ni contrato. Quien llame a `_resolver.diagnostico` (ya no existe) debe pasar
+  `diagnostico={}`.
+- **Verificación:** tests escritos primero y vistos fallar (5 rojos por la causa esperada); luego
+  `pytest -q` → 278 pasan, 12 omitidos (faltan `datos/`), 0 fallos. Los tests nuevos cubren: la
+  config se usa, el argumento explícito gana, el diagnóstico se llena, dos llamadas no se mezclan y
+  no queda atributo global.
+- **Horas:** estimadas 5 (C6 2 + C2 3) · reales ~1
+- **Pendientes / riesgos:** `ruff check` reporta 10 errores que ya existían (RUF007 `zip` →
+  `pairwise`, F841/F401 en `build_tables.py` y `tests/test_simulador_rutas.py`); no se tocaron para no
+  mezclar limpieza con corrección. Queda `max_desvio_metros` sin usar (2.1). Resultados del MILP con
+  datos reales no re-medidos (sin `datos/`).
+- **Commit:** pendiente.
+
+### BIT-003 · 2026-12-07 · Entorno de desarrollo local y línea base de tests
+- **Tipo:** infraestructura
+- **Requerimiento / tarea:** Fase 0 del plan: correr los tests antes de tocar lógica.
+- **Qué se hizo:** se creó `venv/` (Python 3.12) e instaló `requirements.txt` y `requirements-dev.txt`
+  con las versiones fijadas; se corrió la suite completa para tener una línea base.
+- **Por qué:** C2, C6 y C9 cambian lógica del simulador; sin tests corriendo no se puede saber si un
+  cambio rompe algo. `venv/` está en `.gitignore`, no se versiona.
+- **Archivos tocados:** ninguno versionado.
+- **Impacto:** solo la máquina local. El proyecto declara Python 3.14 y aquí solo hay 3.12; las
+  dependencias fijadas instalaron sin errores, pero no se probó en 3.14.
+- **Verificación:** `pytest -q` → 273 pasan, 12 omitidos, 0 fallos. Los 12 omitidos son los que
+  necesitan `datos/` (Excel y KML crudos, no versionados) o `data/processed`; no están disponibles
+  en este equipo.
+- **Horas:** estimadas — · reales ~0,3
+- **Pendientes / riesgos:** los tests con datos reales (cobertura del simulador, importación, baseline)
+  no se ejecutan aquí; cualquier cambio al algoritmo debe validarse además en un equipo con `datos/`.
+- **Commit:** no aplica (sin archivos versionados).
+
+### BIT-002 · 2026-12-07 · Fase 0: correcciones menores C5, C10 y C4
+- **Tipo:** corrección
+- **Requerimiento / tarea:** C5, C10 y C4 del plan (`docs/PLAN_ESCENARIOS_PARADEROS_JORNADAS.md`).
+- **Qué se hizo:**
+  - C5: en `_banco_candidatas` el docstring quedó debajo de `max_km = ...`, así que Python lo trataba
+    como una cadena suelta. Se movió a la primera línea.
+  - C10: la regla 1 de `AGENTS.md` decía «heurística TSP, no LP» como si fuera todo el optimizador;
+    ahora acota que eso es el orden de paradas de rutas existentes y menciona la variante MILP del
+    simulador.
+  - C4: `AGENTS.md` e `INFORME_CODIGO.md` citaban `UMBRAL_METROS`/`UMBRAL_NOMBRE` hardcodeados en
+    `cruce_fincas.py`; ese script ya lee `settings.umbral_cruce_metros` y `umbral_cruce_nombre`
+    (verificado con grep). Se retiró esa deuda y se anotó la real: `max_desvio_metros` y los `milp_*`
+    de config no los lee ningún código.
+- **Por qué:** una documentación que declara deuda inexistente (y omite la real) lleva a trabajar
+  sobre un problema equivocado; el docstring mal ubicado no cambia el comportamiento pero engaña a
+  quien lea o genere documentación. Se priorizaron por ser de riesgo casi nulo y rápidas (≈2 h en
+  el plan).
+- **Archivos tocados:** `app/services/optimizador_milp.py` (orden de dos líneas),
+  `AGENTS.md` (regla 1 y deuda de la regla 5), `docs/INFORME_CODIGO.md` (tabla de scripts y sección 6).
+- **Impacto:** ninguno en datos, API, esquema ni resultados; solo documentación y un docstring.
+- **Verificación:** `python -m py_compile` sobre el módulo tocado; grep de `UMBRAL_` sin coincidencias
+  en el código; `pytest -q`: 273 pasan, 12 omitidos (faltan `datos/` y `data/processed`, ver BIT-003).
+- **Horas:** estimadas 2 · reales ~0,5
+- **Pendientes / riesgos:** la deuda `milp_*`/`max_desvio_metros` se resuelve en C2 y 2.1.
+- **Commit:** ver historial de la rama `fix/fase0-correcciones`.
+
 ### BIT-001 · 2026-12-07 · Política de bitácora y plan priorizado
 - **Tipo:** docs
 - **Requerimiento / tarea:** pedido del usuario: llevar bitácora de cada mejora o modificación.

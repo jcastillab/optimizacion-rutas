@@ -120,3 +120,62 @@ def test_error_claro_si_el_solver_no_da_solucion(monkeypatch):
     monkeypatch.setattr(highspy, "Highs", Roto)
     with pytest.raises(RuntimeError, match="HiGHS"):
         construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES, semillas=1)
+
+
+# --- C2: los parámetros del MILP salen de la configuración (regla 5) ---
+
+def _espiar(monkeypatch):
+    """Registra con qué argumentos se llama al banco y al solver, sin cambiar su resultado."""
+    llamadas = {}
+    banco, resolver = om._banco_candidatas, om._resolver
+
+    def espia_banco(dem, destino, v, t, buses, semillas, vecinos=6, rutas_extra=()):
+        llamadas.update(semillas=semillas, vecinos=vecinos)
+        return banco(dem, destino, v, t, buses, semillas, vecinos, rutas_extra)
+
+    def espia_resolver(columnas, cubrir, tiempo_limite_s, inicial=None, **kw):
+        llamadas["tiempo_limite_s"] = tiempo_limite_s
+        return resolver(columnas, cubrir, tiempo_limite_s, inicial, **kw)
+
+    monkeypatch.setattr(om, "_banco_candidatas", espia_banco)
+    monkeypatch.setattr(om, "_resolver", espia_resolver)
+    return llamadas
+
+
+def test_milp_usa_los_valores_de_config_si_no_se_pasan(monkeypatch):
+    monkeypatch.setattr(om.settings, "milp_semillas", 3)
+    monkeypatch.setattr(om.settings, "milp_vecinos", 2)
+    monkeypatch.setattr(om.settings, "milp_tiempo_limite_s", 17)
+    llamadas = _espiar(monkeypatch)
+    construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES)
+    assert llamadas == {"semillas": 3, "vecinos": 2, "tiempo_limite_s": 17}
+
+
+def test_milp_argumentos_explicitos_ganan_a_la_config(monkeypatch):
+    monkeypatch.setattr(om.settings, "milp_semillas", 3)
+    monkeypatch.setattr(om.settings, "milp_vecinos", 2)
+    monkeypatch.setattr(om.settings, "milp_tiempo_limite_s", 17)
+    llamadas = _espiar(monkeypatch)
+    construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES, tiempo_limite_s=9, semillas=1, vecinos=4)
+    assert llamadas == {"semillas": 1, "vecinos": 4, "tiempo_limite_s": 9}
+
+
+# --- C6: el diagnóstico del solver se devuelve por llamada, sin estado global ---
+
+def test_milp_entrega_el_diagnostico_en_el_dict_recibido():
+    diag = {}
+    construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES, semillas=2, diagnostico=diag)
+    assert set(diag) == {"estado", "gap_mip", "columnas"}
+    assert diag["columnas"] > 0 and diag["estado"]
+
+
+def test_milp_diagnosticos_de_llamadas_distintas_no_se_mezclan():
+    a, b = {}, {}
+    construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES, semillas=2, diagnostico=a)
+    construir_rutas_milp(_instancia(2, n=3), FINCA, V, T, BUSES, semillas=2, diagnostico=b)
+    assert a["columnas"] != b["columnas"]
+
+
+def test_milp_ya_no_deja_estado_global_en_la_funcion():
+    construir_rutas_milp(_instancia(1), FINCA, V, T, BUSES, semillas=1)
+    assert not hasattr(om._resolver, "diagnostico")
