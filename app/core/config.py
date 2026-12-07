@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     tiempo_max_limite_min: float = 600.0
     # Escenarios (app/services/escenarios.py): factor máximo de personal sobre el actual (422 si se excede).
     escenario_factor_max: float = 3.0
+    # Clusters de fincas (app/services/clusters.py): diámetro máximo en km y fincas por cluster. Solo las
+    # fincas de un mismo cluster pueden compartir ruta cuando el simulador se pide con agrupar_fincas.
+    cluster_radio_km: float = 3.0
+    cluster_max_fincas: int = 4
     # Importación: qué fila de una identificación repetida se conserva.
     regla_duplicados: Literal["ultima", "primera"] = "ultima"
     # Distancia (app/services/distancia.py y carretera.py). "carretera" usa el motor Valhalla local sobre

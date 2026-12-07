@@ -36,7 +36,8 @@ corridas = APIRouter(prefix="/corridas", tags=["corridas"])
 def ejecutar(request: Request, params: ParametrosIn | None = Body(default=None), db=Depends(get_db),
              usuario=Depends(usuario_actual)):
     params = params or ParametrosIn()
-    calculo = simulacion.calcular(db, params.velocidad_kmh, params.tiempo_max_min, params.escenario_id)
+    calculo = simulacion.calcular(db, params.velocidad_kmh, params.tiempo_max_min, params.escenario_id,
+                                  params.agrupar_fincas)
     with request.app.state.sessionmaker() as escritura:  # sesión corta, BEGIN IMMEDIATE
         c = simulacion.guardar(escritura, usuario.id, calculo)
         registrar(escritura, request, "simular", "corrida", c.id,

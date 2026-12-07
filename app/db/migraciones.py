@@ -96,10 +96,18 @@ def _v4(con: Connection) -> None:
         con.exec_driver_sql("ALTER TABLE corridas ADD COLUMN escenario_id INTEGER")
 
 
+def _v5(con: Connection) -> None:
+    """2.2 Clusters: fincas en orden de descarga de cada ruta (NULL en las anteriores). Idempotente."""
+    columnas = [f[1] for f in con.exec_driver_sql("PRAGMA table_info(corrida_rutas)").fetchall()]
+    if "fincas" not in columnas:
+        con.exec_driver_sql("ALTER TABLE corrida_rutas ADD COLUMN fincas JSON")
+
+
 MIGRACIONES: list[Migracion] = [
     Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2),
     Migracion(3, "corrida_rutas.geometria (recorrido por calles)", _v3, agrega=("corrida_rutas.geometria",)),
     Migracion(4, "tabla escenarios y corridas.escenario_id", _v4, agrega=("corridas.escenario_id",)),
+    Migracion(5, "corrida_rutas.fincas (rutas de varias fincas)", _v5, agrega=("corrida_rutas.fincas",)),
 ]
 
 

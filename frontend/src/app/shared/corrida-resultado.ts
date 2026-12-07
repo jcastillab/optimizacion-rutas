@@ -1,6 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { Component, computed, input } from '@angular/core';
-import { Corrida } from '../core/models';
+import { Corrida, RutaSimulada } from '../core/models';
 import { MapaRuta } from './mapa-ruta';
 
 @Component({
@@ -65,7 +65,7 @@ import { MapaRuta } from './mapa-ruta';
           <tbody>
             @for (r of c.rutas ?? []; track r.ruta_simulada) {
               <tr>
-                <td>{{ r.ruta_simulada }}</td><td>{{ r.finca_nombre ?? '#' + r.finca_id }}</td>
+                <td>{{ r.ruta_simulada }}</td><td>{{ fincasDe(r) }}</td>
                 <td>{{ nombres(r.paraderos) }} ({{ r.paraderos.length }})</td><td>{{ r.personas }}</td>
                 <td>{{ r.km | number: '1.1-1' }}</td><td>{{ r.minutos_max | number: '1.0-1' }}</td>
                 <td>{{ r.tipo_bus }} ({{ r.capacidad }})</td><td>{{ r.buses }}</td>
@@ -101,6 +101,11 @@ import { MapaRuta } from './mapa-ruta';
 export class CorridaResultado {
   corrida = input.required<Corrida>();
   // la corrida es un snapshot: los nombres salen de ella, no de los catálogos vivos
+  /** Una finca: su nombre. Varias: "A (36) → B (1)", en el orden en que bajan (y cuántas personas bajan en cada una). */
+  fincasDe(r: RutaSimulada) {
+    if (r.fincas && r.fincas.length > 1) return r.fincas.map((f) => `${f.nombre ?? '#' + f.id} (${f.personas})`).join(' → ');
+    return r.finca_nombre ?? '#' + r.finca_id;
+  }
   fincas = computed(() => new Map((this.corrida().rutas ?? []).filter((r) => r.finca_nombre).map((r) => [r.finca_id, r.finca_nombre as string])));
   nombres = (p: { id: number; nombre: string | null }[]) => p.map((x) => x.nombre ?? '#' + x.id).join(', ');
 }

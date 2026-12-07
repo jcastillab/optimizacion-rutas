@@ -23,6 +23,15 @@ describe('geometria', () => {
   });
 });
 
+describe('geometria con varias fincas', () => {
+  it('conserva todas las fincas en el orden de descarga y descarta las sin coordenadas', () => {
+    const r = ruta([{ id: 1, nombre: 'A', lat: 4.8, lon: -74.2 }]);
+    const g = geometria(r, [{ nombre: 'F1', lat: 4.7, lon: -74.3 }, { nombre: 'X', lat: NaN, lon: 0 }, { nombre: 'F2', lat: 4.71, lon: -74.31 }]);
+    expect(g.fincas.map((f) => f.nombre)).toEqual(['F1', 'F2']);
+    expect(g.finca?.nombre).toBe('F1');
+  });
+});
+
 describe('geometria por calles', () => {
   it('usa el recorrido de la corrida si viene completo y lo ignora si trae valores inválidos', () => {
     const base = ruta([{ id: 1, nombre: 'A', lat: 4.8, lon: -74.2 }]);

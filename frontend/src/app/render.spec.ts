@@ -126,6 +126,18 @@ describe('render con datos reales del API', () => {
     expect(t).toContain('1 persona(s) en el paradero #6, finca #2');
   });
 
+  it('Una ruta con varias fincas las muestra en el orden de descarga con sus personas', async () => {
+    const http = montar();
+    const f = TestBed.createComponent(CorridaResultado);
+    const r = { ...corrida.rutas![0], fincas: [{ id: 1, nombre: 'YARUMO', personas: 36 }, { id: 2, nombre: 'PAPIROS', personas: 1 }] };
+    f.componentRef.setInput('corrida', { ...corrida, rutas: [r, { ...r, ruta_simulada: 2, fincas: null }] });
+    f.detectChanges();
+    http.match(() => true);
+    const t = texto(f.nativeElement);
+    expect(t).toContain('YARUMO (36) → PAPIROS (1)');
+    expect(t).toContain('FINCA SNAPSHOT'); // sin fincas (corrida anterior): cae al nombre de la finca
+  });
+
   it('Corridas: total del servidor, sin fila fantasma, "—" si no es comparable', async () => {
     const http = montar();
     const f = TestBed.createComponent(Corridas);

@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from app.api.deps import verificar_origen
 from app.api.routers import (
     auth,
+    clusters,
     escenarios,
     eventos,
     importar,
@@ -79,7 +80,7 @@ def create_app(db_url: str | None = None, logs_dir: Path | None = None, frontend
     app.add_middleware(MiddlewareRequest)
 
     for r in (auth.router, usuarios.router, recursos.fincas, recursos.paraderos, recursos.personas,
-              recursos.tipos_bus, escenarios.router, importar.router, simulador.simulador, simulador.corridas, eventos.router,
+              recursos.tipos_bus, escenarios.router, clusters.router, importar.router, simulador.simulador, simulador.corridas, eventos.router,
               salud.router):
         app.include_router(r, prefix="/api")
 

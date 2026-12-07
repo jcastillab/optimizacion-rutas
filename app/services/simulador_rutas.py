@@ -274,6 +274,110 @@ def _reubicar(rutas, km_de, costo_de, max_km) -> bool:
     return False
 
 
+@dataclass(frozen=True)
+class RutaCluster:
+    """Ruta de un cluster: recoge en ``paraderos`` (en orden) y luego baja en ``fincas`` (en orden de descarga).
+
+    ``carga``: personas por (paradero, finca de destino). Todos suben antes de que baje nadie, así que el
+    tramo de mayor carga es el total y la capacidad se verifica contra el total de personas.
+    """
+    paraderos: tuple[int, ...]
+    fincas: tuple[int, ...]
+    carga: tuple[tuple[tuple[int, int], int], ...]
+
+    @property
+    def personas(self) -> int:
+        return sum(n for _, n in self.carga)
+
+    def por_finca(self) -> dict[int, int]:
+        salida: dict[int, int] = {}
+        for (_, f), n in self.carga:
+            salida[f] = salida.get(f, 0) + n
+        return salida
+
+    def finca_principal(self) -> int:
+        por = self.por_finca()
+        return min(por, key=lambda f: (-por[f], f))
+
+
+def _tiempos(coords, destinos, r: RutaCluster, f) -> dict[tuple[int, int], tuple[float, int]]:
+    """Por (paradero, finca): ``f`` acumulado desde que sube hasta que baja, y cuántas personas son."""
+    pts = [coords[p] for p in r.paraderos]
+    dest = [destinos[x] for x in r.fincas]
+    tramos = [f(pts[k], pts[k + 1]) for k in range(len(pts) - 1)] + [f(pts[-1], dest[0])]
+    entre = [f(dest[k], dest[k + 1]) for k in range(len(dest) - 1)]
+    return {(p, fin): (sum(tramos[r.paraderos.index(p):]) + sum(entre[:r.fincas.index(fin)]), n)
+            for (p, fin), n in r.carga}
+
+
+class _Fusionador:
+    """Fusiona rutas de fincas distintas de un cluster cuando baja el costo y nadie pasa del tiempo máximo."""
+
+    def __init__(self, dem, destinos, velocidad_kmh, tiempo_max_min, buses):
+        self.coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+        self.destinos, self.buses = destinos, buses
+        self.m = metrica(velocidad_kmh)
+        self.m.precargar([*self.coords.values(), *destinos.values()])
+        self.max_d = velocidad_kmh * tiempo_max_min / 60
+        self._orden: dict[tuple[frozenset, int], tuple] = {}
+
+    def _paraderos_hacia(self, paraderos: set[int], finca: int) -> tuple[int, ...]:
+        clave = (frozenset(paraderos), finca)
+        if clave not in self._orden:
+            lista = sorted(paraderos)
+            idx = orden_hacia_destino([self.coords[p] for p in lista], self.destinos[finca])
+            self._orden[clave] = tuple(lista[i] for i in idx)
+        return self._orden[clave]
+
+    def costo(self, r: RutaCluster) -> float:
+        bus = elegir_bus(r.personas, self.buses)[2]
+        if not settings.costo_minuto_persona:
+            return bus
+        t = _tiempos(self.coords, self.destinos, r, self.m.min)
+        return bus + settings.costo_minuto_persona * sum(minutos * n for minutos, n in t.values())
+
+    def unir(self, a: RutaCluster, b: RutaCluster) -> RutaCluster | None:
+        """La mejor ruta que atiende a las dos (orden de descarga por fuerza bruta), o None si alguien no llega."""
+        paraderos = set(a.paraderos) | set(b.paraderos)
+        if len(paraderos) > settings.max_paradas_secuencia_exacta:
+            return None
+        carga: dict[tuple[int, int], int] = {}
+        for clave, n in (*a.carga, *b.carga):
+            carga[clave] = carga.get(clave, 0) + n
+        carga_t = tuple(sorted(carga.items()))
+        mejor = None
+        for orden in itertools.permutations(sorted(set(a.fincas) | set(b.fincas))):
+            candidata = RutaCluster(self._paraderos_hacia(paraderos, orden[0]), orden, carga_t)
+            tiempo = max(d for d, _ in _tiempos(self.coords, self.destinos, candidata, self.m.d).values())
+            if tiempo <= self.max_d and (mejor is None or (tiempo, orden) < mejor[0]):
+                mejor = ((tiempo, orden), candidata)
+        return None if mejor is None else mejor[1]
+
+    def fusionar(self, rutas: list[RutaCluster]) -> list[RutaCluster]:
+        rutas = list(rutas)
+        while True:
+            mejor = None
+            for i, a in enumerate(rutas):
+                for b in rutas[i + 1:]:
+                    if len(set(a.fincas) | set(b.fincas)) == 1:
+                        continue  # misma finca: ya la resolvió la construcción de esa finca
+                    union = self.unir(a, b)
+                    if union is None:
+                        continue
+                    ahorro = self.costo(a) + self.costo(b) - self.costo(union)
+                    if ahorro > 1e-9 and (mejor is None or ahorro > mejor[0]):
+                        mejor = (ahorro, a, b, union)
+            if mejor is None:
+                return rutas
+            _, a, b, union = mejor
+            rutas = [r for r in rutas if r is not a and r is not b] + [union]
+
+
+def _rutas_de_finca(d: pd.DataFrame, cod: int, rutas) -> list[RutaCluster]:
+    personas = dict(zip(d["parada_id"], d["personas"], strict=True))
+    return [RutaCluster(tuple(r), (cod,), tuple(((p, cod), int(personas[p])) for p in r)) for r, _ in rutas]
+
+
 def simular(
     empleados: pd.DataFrame,
     paradas: pd.DataFrame,
@@ -282,6 +386,7 @@ def simular(
     tiempo_max_min: float,
     destinos: dict[int, tuple[float, float]],
     metodo: str = "heuristica",
+    clusters: list[list[int]] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Rutas simuladas y paraderos sin servicio, por finca (``cod_nivel2``) de ``destinos``.
 
@@ -289,6 +394,14 @@ def simular(
     reubicación y el voraz con tope de capacidad y deja la de menor costo) o
     "milp" (partición de conjuntos sobre un banco de rutas; ver
     ``optimizador_milp``; tarda minutos y no está pensado para la web).
+
+    ``clusters`` (2.2): grupos de fincas que pueden compartir ruta. Cada finca se resuelve primero por
+    separado con ``metodo`` y luego se fusionan rutas de fincas distintas del mismo grupo mientras baje el
+    costo y ninguna persona pase del tiempo máximo (de su paradero a su finca); así el costo nunca sube
+    frente a rutas separadas y un cluster de una sola finca da el mismo resultado que sin clusters.
+    Sin ``clusters`` cada finca va sola. Columnas extra: ``finca_ids`` (fincas en orden de descarga) y
+    ``personas_por_finca`` (``finca:personas``); ``finca`` es la finca con más personas de la ruta y
+    ``minutos_max`` el mayor tiempo de viaje de una persona.
     """
     if metodo == "milp":
         from app.services.optimizador_milp import construir_rutas_milp as construir
@@ -299,31 +412,44 @@ def simular(
     dem = demanda_por_paradero(empleados, paradas)
     buses = catalogo_buses(tarifas)
     m = metrica(velocidad_kmh)
+    grupos = [[c for c in g if c in destinos] for g in (clusters or [[c] for c in destinos])]
+    grupos += [[c] for c in destinos if not any(c in g for g in grupos)]
+    coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
     filas, sin = [], []
-    for cod, destino in destinos.items():
-        d = dem[dem["cod_nivel2"] == cod]
-        rutas, sin_servicio = construir(d, destino, velocidad_kmh, tiempo_max_min, buses)
-        por_id = d.set_index("parada_id")
-        for ruta, _equiv in rutas:
-            personas = int(por_id.loc[ruta, "personas"].sum())
-            bus, n, costo = elegir_bus(personas, buses)
-            # km y minutos reales del recorrido (en carretera, ``_equiv`` son minutos × velocidad)
-            puntos = [(por_id.at[p, "lat"], por_id.at[p, "lon"]) for p in ruta] + [destino]
-            km, minutos = m.recorrido(puntos)
-            filas.append({
-                "ruta_simulada": len(filas) + 1,
-                "finca": cod,
-                "paradas": len(ruta),
-                "parada_ids": " ".join(str(p) for p in ruta),
-                "personas": personas,
-                "km": round(km, 2),
-                "minutos_max": round(minutos, 1),
-                "tipo_bus": bus.tipo,
-                "capacidad": bus.capacidad,
-                "buses": n,
-                "costo_total": costo,
-            })
-        for p in sin_servicio:
-            fila = por_id.loc[p]
-            sin.append({"finca": cod, "parada_id": p, "personas": int(fila["personas"])})
+    for grupo in filter(None, grupos):
+        rutas: list[RutaCluster] = []
+        for cod in grupo:
+            d = dem[dem["cod_nivel2"] == cod]
+            rs, sin_servicio = construir(d, destinos[cod], velocidad_kmh, tiempo_max_min, buses)
+            rutas += _rutas_de_finca(d, cod, rs)
+            por_id = d.set_index("parada_id")
+            sin += [{"finca": cod, "parada_id": p, "personas": int(por_id.at[p, "personas"])} for p in sin_servicio]
+        if len(grupo) > 1:
+            d_grupo = dem[dem["cod_nivel2"].isin(grupo)].drop_duplicates("parada_id")
+            rutas = _Fusionador(d_grupo, destinos, velocidad_kmh, tiempo_max_min, buses).fusionar(rutas)
+        filas += [_fila(len(filas) + i, r, coords, destinos, buses, m) for i, r in enumerate(rutas, start=1)]
     return pd.DataFrame(filas), pd.DataFrame(sin, columns=["finca", "parada_id", "personas"])
+
+
+def _fila(numero: int, r: RutaCluster, coords, destinos, buses, m) -> dict:
+    bus, n, costo = elegir_bus(r.personas, buses)
+    puntos = [coords[p] for p in r.paraderos] + [destinos[f] for f in r.fincas]
+    # km y minutos reales del recorrido (en carretera, la longitud del optimizador son minutos × velocidad)
+    km, minutos = m.recorrido(puntos)
+    if len(r.fincas) > 1:  # el tiempo que cuenta es el de cada persona hasta bajar en su finca
+        minutos = max(t for t, _ in _tiempos(coords, destinos, r, m.min).values())
+    return {
+        "ruta_simulada": numero,
+        "finca": r.finca_principal(),
+        "paradas": len(r.paraderos),
+        "parada_ids": " ".join(str(p) for p in r.paraderos),
+        "personas": r.personas,
+        "km": round(km, 2),
+        "minutos_max": round(minutos, 1),
+        "tipo_bus": bus.tipo,
+        "capacidad": bus.capacidad,
+        "buses": n,
+        "costo_total": costo,
+        "finca_ids": " ".join(str(f) for f in r.fincas),
+        "personas_por_finca": " ".join(f"{f}:{n}" for f, n in sorted(r.por_finca().items())),
+    }

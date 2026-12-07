@@ -24,6 +24,10 @@ import { CorridaResultado } from '../shared/corrida-resultado';
           [attr.aria-invalid]="errores()['tiempo_max_min'] ? true : null" [attr.aria-describedby]="errores()['tiempo_max_min'] ? 'e-t' : null" />
         @if (errores()['tiempo_max_min']) { <small class="error" id="e-t">{{ errores()['tiempo_max_min'] }}</small> }
       </label>
+      <label class="inline">
+        <input type="checkbox" name="agrupar_fincas" [(ngModel)]="agrupar" />
+        Agrupar fincas cercanas (rutas que bajan personas en varias fincas)
+      </label>
       <label>Escenario de personal
         <select name="escenario_id" [(ngModel)]="escenarioId">
           <option [ngValue]="null">Sin escenario (personal actual)</option>
@@ -52,6 +56,7 @@ export class Simulador implements OnInit {
   velocidad: number | null = 25;
   tiempo: number | null = 60;
   escenarioId: number | null = null;
+  agrupar = false;
   escenarios = signal<Escenario[]>([]);
   corrida = signal<Corrida | null>(null);
   cargando = signal(false);
@@ -72,7 +77,8 @@ export class Simulador implements OnInit {
   ejecutar() {
     if (this.cargando()) return;
     // las claves vacias se omiten para que el servidor use sus valores por defecto
-    const cuerpo: Record<string, number> = {};
+    const cuerpo: Record<string, number | boolean> = {};
+    if (this.agrupar) cuerpo['agrupar_fincas'] = true;
     if (this.escenarioId != null) cuerpo['escenario_id'] = this.escenarioId;
     if (this.velocidad != null) cuerpo['velocidad_kmh'] = this.velocidad;
     if (this.tiempo != null) cuerpo['tiempo_max_min'] = this.tiempo;

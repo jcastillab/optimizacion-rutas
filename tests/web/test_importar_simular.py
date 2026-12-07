@@ -17,7 +17,8 @@ def test_importacion_idempotente(admin):
     assert r1.status_code == 200, r1.text
     j1 = r1.json()
     assert set(j1) == {"fincas", "paraderos", "personas", "tipos_bus", "avisos"}
-    assert j1["fincas"]["creadas"] == 3 and j1["personas"]["creadas"] > 400
+    # 3 fincas con personas + 67 más del KML (2.2)
+    assert j1["fincas"]["creadas"] == 70 and j1["personas"]["creadas"] > 400
     cuentas = _cuentas(admin)
     j2 = admin.post("/api/importar/datos-locales").json()
     for k in ("fincas", "paraderos", "personas", "tipos_bus"):
@@ -87,7 +88,7 @@ def test_reimportar_conserva_las_ediciones_y_sobrescribir_las_restaura(admin):
     assert all(r[k] == {"creadas": 0, "actualizadas": 0} for k in ("fincas", "paraderos", "personas", "tipos_bus"))
     assert any("difieren del Excel y no se modificaron" in a for a in r["avisos"])
     fincas = _por_nombre(admin, "fincas")
-    assert len(fincas) == 3  # la finca renombrada no se duplica: se empareja por cod_nivel2
+    assert len(fincas) == 70  # la finca renombrada no se duplica: se empareja por cod_nivel2
     assert next(f for f in fincas if f["id"] == f0["id"])["nombre"] == "Finca Editada"
     assert admin.get(f"/api/tipos-bus/{b0['id']}").json()["costo"] == 1
     assert admin.get(f"/api/personas/{p0['id']}").json()["nombre"] == "Nombre Editado"
@@ -97,7 +98,7 @@ def test_reimportar_conserva_las_ediciones_y_sobrescribir_las_restaura(admin):
     assert admin.get(f"/api/fincas/{f0['id']}").json() == f0
     assert admin.get(f"/api/tipos-bus/{b0['id']}").json() == b0
     assert admin.get(f"/api/personas/{p0['id']}").json() == p0
-    assert len(_por_nombre(admin, "fincas")) == 3
+    assert len(_por_nombre(admin, "fincas")) == 70
 
 
 def test_sobrescribir_es_solo_de_admin(lector):

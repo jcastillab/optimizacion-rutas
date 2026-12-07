@@ -50,6 +50,13 @@ Aceptación: una fusión baja o mantiene el costo, nadie camina más del tope y 
 
 ### 2.2 Clusters de fincas y rutas multi-paradero a multi-finca
 
+**Implementado en BIT-018 (2026-12-07).** Diferencias con lo planeado: agrupamiento de enlace completo sin
+semilla (es determinista, no usa azar); la ruta sube a todos y luego baja por fincas, así que la capacidad
+es contra el total (no hay tramo de menor carga); en vez de extender Clarke-Wright se parte de la solución
+por finca y se fusionan rutas de fincas distintas mientras baje el costo (garantiza no subir el costo).
+Pendiente: fusionar también con reubicación de paraderos entre fincas, rutas de más de 12 paraderos
+(hoy no se fusionan) y el modo MILP multi-finca.
+
 Hoy `simular()` itera por finca y cada ruta termina en una sola. Hay 3 destinos configurados
 (YARUMO y dos sectores), aunque el KML tiene más fincas.
 

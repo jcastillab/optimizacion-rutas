@@ -117,8 +117,8 @@ maestro no cruzan con el catálogo de rutas.
 ## Simulador
 
 - `POST /api/simulador/ejecutar` (admin y lector), cuerpo opcional
-  `{"velocidad_kmh": 25, "tiempo_max_min": 60, "escenario_id": 3}` (por defecto, de configuración; sin
-  `escenario_id` se simula el personal actual). Con `escenario_id` inexistente: `404`; ver «Escenarios».
+  `{"velocidad_kmh": 25, "tiempo_max_min": 60, "escenario_id": 3, "agrupar_fincas": false}` (por defecto, de configuración; sin
+  `escenario_id` se simula el personal actual; `agrupar_fincas` ver «Clusters de fincas»). Con `escenario_id` inexistente: `404`; ver «Escenarios».
   `velocidad_kmh` debe estar en (0, `velocidad_max_kmh`=150] y `tiempo_max_min` en
   (0, `tiempo_max_limite_min`=600]; si no, `422`. `parametros` de la respuesta trae los
   valores efectivos usados. Usa solo registros `activo`. Guarda y devuelve la corrida:
@@ -219,6 +219,27 @@ usuario con sesión lee; solo admin crea, edita y borra.
   parámetros (velocidad, tiempo máximo, modo de distancia) que difieren entre ambas.
 - `POST /api/simulador/trabajos` acepta también `escenario_id` (`404` si no existe).
 
+## Clusters de fincas
+
+Fincas cercanas pueden compartir ruta: la ruta recoge en varios paraderos y cada persona baja en **su** finca.
+
+- `GET /api/clusters?radio_km=&max_fincas=` (cualquier usuario con sesión; no guarda nada). Agrupa las fincas
+  `activo` por distancia en línea recta con enlace completo (diámetro del cluster ≤ `radio_km`, hasta
+  `max_fincas` fincas; por defecto `cluster_radio_km`=3 y `cluster_max_fincas`=4 de configuración; `422` si
+  `radio_km` no está en (0, 100] o `max_fincas` en [1, 50]). Respuesta:
+  `{"radio_km": 3, "max_fincas": 4, "clusters": [{"cluster": 1, "personas": 413, "fincas": [{id, nombre, lat, lon, personas}]}]}`.
+- `POST /api/simulador/ejecutar` y `/trabajos` con `"agrupar_fincas": true`: se agrupan las fincas con demanda;
+  cada finca se resuelve primero por separado y luego se fusionan rutas de fincas distintas del mismo cluster
+  mientras **baje el costo** y **nadie pase del tiempo máximo** (tiempo por persona: de su paradero hasta bajar
+  en su finca). El costo nunca sube frente a rutas separadas y un cluster de una finca da el mismo resultado
+  que sin agrupar. Todos suben antes de que baje alguien, así que la capacidad es contra el total de la ruta.
+- En la corrida: `parametros.agrupar_fincas = true`, `parametros.clusters` (solo los de 2+ fincas),
+  `resumen.rutas_multifinca`. Cada ruta trae `fincas: [{id, nombre, personas}]` en orden de descarga
+  (`null` en corridas anteriores); `finca_id`/`finca_nombre` son los de la finca con más personas;
+  `minutos_max` es el mayor tiempo de viaje de una persona; `geometria` recorre paraderos y fincas en orden.
+- La importación de datos locales ahora crea también las demás fincas del KML (sin `cod_nivel2` ni personas):
+  entran a `GET /api/clusters` y quedan listas para recibir personas.
+
 ## Logs y auditoría
 
 - Archivo `logs/app.log`: una línea JSON por evento
@@ -245,7 +266,7 @@ usuario con sesión lee; solo admin crea, edita y borra.
 | `tipos_bus` | id, tipo único, capacidad, costo, activo |
 | `corridas` | id, usuario_id FK, creada, escenario_id (sin FK: histórico; NULL = sin escenario), parametros (JSON), resumen (JSON) |
 | `escenarios` | id, nombre único, factor_global, factor_por_finca (JSON `{finca_id: factor}`), semilla, creado, usuario_id FK null |
-| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
+| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico; la de más personas), finca_nombre (snapshot, null en corridas viejas), fincas (JSON `[{id, nombre, personas}]` en orden de descarga; NULL en corridas anteriores), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
 | `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
 | `trabajos` | id, usuario_id FK, tipo (`simulacion`), estado (`pendiente`/`ejecutando`/`terminado`/`error`), parametros (JSON), creado, iniciado, terminado, corrida_id (sin FK: la corrida puede borrarse), error |
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
@@ -254,7 +275,7 @@ usuario con sesión lee; solo admin crea, edita y borra.
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`. Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`; `5` añade `corrida_rutas.fincas`. Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;
@@ -271,7 +292,7 @@ Todo cambio de columnas o tablas = una migración nueva con versión consecutiva
 ## Pantallas del frontend
 
 Login · Inicio (resumen y última corrida) · Personas · Paraderos · Fincas ·
-Tipos de bus · Escenarios (lista, alta por admin, comparación contra la base) · Simulador (parámetros, selector de escenario, ejecutar, resultados, comparación orientativa
+Tipos de bus · Escenarios (lista, alta por admin, comparación contra la base) · Simulador (parámetros, selector de escenario, casilla «Agrupar fincas cercanas», ejecutar, resultados, comparación orientativa
 con la red actual y sus `advertencias`) · Corridas (historial y detalle) ·
 Importar (admin; con casilla «sobrescribir existentes» y confirmación) ·
 Usuarios (admin) · Eventos (admin).

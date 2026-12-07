@@ -13,12 +13,16 @@ export interface Resumen {
   minutos_prom?: number | null; minutos_max?: number | null; cobertura_pct?: number | null;
   /** Solo en corridas con escenario: demanda hipotética agregada. */
   personas_sinteticas?: number;
+  /** Solo con agrupar fincas: rutas que bajan personas en más de una finca. */
+  rutas_multifinca?: number;
 }
 export interface RutaSimulada {
   ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;
   minutos_max: number; tipo_bus: string; capacidad: number; buses: number; costo_total: number;
   /** Recorrido por calles [lat, lon]; null si se calculó en línea recta o la corrida es anterior. */
   geometria?: [number, number][] | null;
+  /** Fincas en orden de descarga con las personas que bajan en cada una; null/ausente en corridas anteriores. */
+  fincas?: { id: number; nombre: string | null; personas: number }[] | null;
 }
 export interface SinServicio {
   finca_id: number; paradero_id: number; personas: number;
@@ -28,13 +32,15 @@ export interface SinServicio {
 export interface Corrida {
   id: number; creada: string; usuario: string;
   parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera';
+    /** Solo si se pidió agrupar fincas cercanas: grupos de ids de finca que pudieron compartir ruta. */
+    agrupar_fincas?: boolean; clusters?: number[][];
     /** Snapshot del escenario aplicado; ausente en la corrida base. */
     escenario?: { id: number; nombre: string; factor_global: number; factor_por_finca: Record<string, number>; semilla: number } };
   resumen: Resumen; rutas?: RutaSimulada[]; sin_servicio?: SinServicio[];
 }
 export interface Trabajo {
   id: number; estado: 'pendiente' | 'ejecutando' | 'terminado' | 'error';
-  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null; escenario_id?: number | null };
+  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null; escenario_id?: number | null; agrupar_fincas?: boolean };
   creado: string; iniciado: string | null; terminado: string | null;
   corrida_id: number | null; error: string | null;
 }

@@ -93,6 +93,10 @@ un reporte de reconciliación.
   Paraderos a más de 25 km de la finca salen como sin
   servicio. Los sectores de YARUMO se asociaron a sus puntos del KML por nombre:
   confirmar.
+- **Clusters de fincas** (`app/services/clusters.py`, `GET /api/clusters`, `agrupar_fincas` en el simulador):
+  fincas a menos de `cluster_radio_km` (diámetro, hasta `cluster_max_fincas`) pueden compartir ruta; cada persona
+  baja en su finca y el tiempo máximo cuenta por persona. Se parte de la solución por finca y solo se fusiona
+  si baja el costo. Solo 3 fincas del KML tienen personas (YARUMO y sus dos sectores, a ~1 km entre sí).
 - **Escenarios** (`app/services/escenarios.py`, `/api/escenarios`): factor global y por finca que escala la
   demanda del simulador de forma determinista (semilla) y la línea base de la red actual (C8). Factor > 1 =
   personas sintéticas `SINT-…` (avisadas). Cada corrida guarda el snapshot del escenario.

@@ -128,6 +128,8 @@ class CorridaRuta(Base):
     costo_total: Mapped[float]
     # Recorrido por calles [[lat, lon], ...] del orden de visita hasta la finca; NULL si se calculó en línea recta.
     geometria: Mapped[list | None] = mapped_column(JSON, default=None)
+    # Fincas en orden de descarga [{id, nombre, personas}]; NULL en corridas anteriores (una sola finca: finca_id).
+    fincas: Mapped[list | None] = mapped_column(JSON, default=None)
 
 
 class CorridaSinServicio(Base):

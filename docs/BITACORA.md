@@ -22,6 +22,35 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-018 · 2026-12-07 · Clusters de fincas y rutas de varias fincas (2.2)
+- **Tipo:** mejora
+- **Requerimiento / tarea:** 2.2 del plan: clusterizar las fincas del KML y permitir rutas de varios paraderos a varias fincas.
+- **Qué se hizo:**
+  1. `app/services/clusters.py`: `agrupar_fincas` (enlace completo: diámetro ≤ `cluster_radio_km`, hasta `cluster_max_fincas`; determinista).
+  2. `simulador_rutas.simular(..., clusters=)`: cada finca se resuelve primero sola; luego `_Fusionador` une rutas de fincas
+     distintas del cluster si baja el costo y nadie pasa del tiempo máximo (por persona, de su paradero a su finca; orden de
+     descarga por fuerza bruta, paraderos con `orden_hacia_destino`). Columnas nuevas `finca_ids` y `personas_por_finca`.
+  3. `agrupar_fincas` en `/simulador/ejecutar` y `/trabajos`; `GET /api/clusters`; migración v5 (`corrida_rutas.fincas`).
+  4. La importación crea las demás fincas del KML (67 más) sin personas.
+  5. Front: casilla «Agrupar fincas cercanas», columna Finca con «A (36) → B (1)» y mapa con todas las fincas de la ruta.
+- **Por qué:** YARUMO y sus dos sectores están a ~1 km y se simulaban por separado: buses a medio llenar. Alternativas
+  descartadas: extender Clarke-Wright con paradas de descarga (mucho código y no garantiza no subir el costo); k-medoides
+  (exige fijar k); capacidad por tramo (aquí todos suben antes de que baje alguien, el tramo de mayor carga es el total).
+- **Archivos tocados:** `app/services/{clusters,simulador_rutas,simulacion,importar,trabajos}.py`, `app/api/routers/{clusters,simulador}.py`,
+  `app/api/main.py`, `app/db/{modelos,migraciones}.py`, `app/schemas/simulador.py`, `app/repository/corridas.py`, `app/core/config.py`,
+  frontend (`simulador.ts`, `corrida-resultado.ts`, `mapa-ruta.ts`, `models.ts`), pruebas, `docs/CONTRATO_API.md`, plan, `AGENTS.md`.
+- **Impacto:** esquema v4 → v5 (copia previa automática); `GET /api/clusters`; `parametros` de un trabajo trae `agrupar_fincas`.
+  Importar ahora crea 70 fincas en vez de 3 (las demás sin personas; no cambian ninguna simulación).
+- **Verificación:** 407 pruebas pytest (nuevas: agrupación, fusión multi-finca contra casos armados, API, migración v5 desde bases v0 y v4
+  con datos), 92 del front, `ruff` limpio, `ng build`. Datos reales (calles, 25 km/h, 60 min), sin agrupar → agrupando:
+  14 → 12 buses, costo 5.840.000 → 5.210.000 (−10,8 %), ocupación 86,8 → 94,3 %, minutos promedio 27,8 → 29,0, máximo 51,3 → 59,3
+  (límite 60), 2 rutas con varias fincas (clusters `[[YARUMO, LAURELES, PAPIROS]]`). Tiempo de cálculo 0,7 s → 3,2 s.
+- **Horas:** estimadas 24 · reales ~4.
+- **Pendientes / riesgos:** fusionar con reubicación de paraderos entre fincas; rutas de más de 12 paraderos no se fusionan;
+  modo MILP multi-finca; otras fincas del KML no tienen personas, así que solo YARUMO y sus sectores se benefician hoy.
+  Los minutos máximos suben (acercándose al tope): es el costo de compartir bus. El ahorro compara contra simulación por finca, no contra la red actual.
+- **Commit:** pendiente.
+
 ### BIT-017 · 2026-12-07 · Revisión del simulador y del orden: minutos, orden exacto por ruta y variante con tiempo de viaje
 - **Tipo:** mejora + corrección
 - **Requerimiento / tarea:** revisión a detalle del modelo (criterio del orden, Clarke-Wright, costo sin distancia, validación de heurísticas contra MILP y del óptimo de 12 paradas). Pedido por el usuario en cinco puntos.

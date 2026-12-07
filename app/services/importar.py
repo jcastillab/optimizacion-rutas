@@ -136,6 +136,14 @@ def importar_datos_locales(db: Session, sobrescribir: bool = False) -> dict:
         finca_por_cod[cod] = cuenta_f.upsert(
             db, existente, Finca, {"nombre": r.nombre, "cod_nivel2": cod, "lat": punto[0], "lon": punto[1]})
 
+    # --- demás fincas del KML (2.2): sin personas todavía, pero entran a los clusters y quedan listas para recibirlas ---
+    usadas = {_clave_kml(settings.destino_kml.get(r.nombre, "")) for r in t.fincas.itertuples()}
+    por_nombre = {f.nombre: f for f in db.scalars(select(Finca))}
+    for nombre, (lat, lon) in sorted(puntos.items()):
+        if nombre and nombre not in usadas:
+            cuenta_f.upsert(db, por_nombre.get(nombre), Finca, {"nombre": nombre, "lat": lat, "lon": lon})
+    db.flush()
+
     # --- paraderos físicos: únicos por (nombre, lat, lon), solo los que tienen personas ---
     cuenta_p = _Cuenta(sobrescribir)
     existentes_p = {(p.nombre, round(p.lat, 6), round(p.lon, 6)): p for p in db.scalars(select(Paradero))}

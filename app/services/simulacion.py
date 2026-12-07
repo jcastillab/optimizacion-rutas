@@ -25,6 +25,7 @@ from app.db.modelos import (
 )
 from app.repository import corridas as repo
 from app.services import escenarios as esc
+from app.services.clusters import agrupar_fincas as agrupar
 from app.services.distancia import metrica
 from app.services.simulador_rutas import simular
 
@@ -56,8 +57,14 @@ def _advertencias_del_import(p: dict[str, str]) -> list[str]:
     return avisos
 
 
+def _personas_por_finca(r) -> list[tuple[str, str]]:
+    """(finca, personas) en el orden de descarga de la ruta."""
+    por = dict(par.split(":") for par in r.personas_por_finca.split())
+    return [(f, por[f]) for f in r.finca_ids.split()]
+
+
 def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | None,
-             escenario_id: int | None = None) -> dict:
+             escenario_id: int | None = None, agrupar_fincas: bool = False) -> dict:
     velocidad = velocidad_kmh or settings.velocidad_bus_kmh
     tiempo = tiempo_max_min or settings.tiempo_max_viaje_min
 
@@ -96,7 +103,10 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     destinos = {i: (fincas[i].lat, fincas[i].lon) for i in sorted(set(empleados["cod_nivel2"]))}
 
     medida = metrica(velocidad)
-    rutas, sin = simular(empleados, paradas, tarifas, velocidad, tiempo, destinos)
+    clusters = None
+    if agrupar_fincas:  # 2.2: solo las fincas con demanda; las de un mismo cluster pueden compartir ruta
+        clusters = agrupar(destinos, settings.cluster_radio_km, settings.cluster_max_fincas)
+    rutas, sin = simular(empleados, paradas, tarifas, velocidad, tiempo, destinos, clusters=clusters)
 
     def snap(i: int) -> dict:
         return {"id": i, "nombre": paraderos[i].nombre, "lat": paraderos[i].lat, "lon": paraderos[i].lon}
@@ -105,13 +115,15 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         if medida.modo != "carretera":
             return None
         puntos = [(paraderos[int(x)].lat, paraderos[int(x)].lon) for x in r.parada_ids.split()]
-        puntos.append(destinos[int(r.finca)])
+        puntos += [destinos[int(f)] for f in r.finca_ids.split()]
         return [[lat, lon] for lat, lon in medida.geometria(puntos)]
 
     filas = [{"ruta_simulada": int(r.ruta_simulada), "finca_id": int(r.finca),
               "finca_nombre": fincas[int(r.finca)].nombre,
               "paraderos": [snap(int(x)) for x in r.parada_ids.split()], "geometria": geometria(r),
               "personas": int(r.personas),
+              "fincas": [{"id": int(f), "nombre": fincas[int(f)].nombre, "personas": int(n)}
+                         for f, n in _personas_por_finca(r)],
               "km": float(r.km), "minutos_max": float(r.minutos_max), "tipo_bus": r.tipo_bus,
               "capacidad": int(r.capacidad), "buses": int(r.buses), "costo_total": float(r.costo_total)}
              for r in rutas.itertuples()]
@@ -125,6 +137,9 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     red = float(parametros["costo_red_actual"]) if "costo_red_actual" in parametros else None
     advertencias = [*ADVERTENCIAS_FIJAS, medida.aviso or (AVISO_CARRETERA if medida.modo == "carretera" else AVISO_RECTA),
                     *_advertencias_del_import(parametros)]
+    if agrupar_fincas:
+        advertencias.append("Rutas con varias fincas: todas las personas suben primero y cada una baja en su "
+                            "finca; el tiempo máximo cuenta por persona, de su paradero a su finca.")
     if escenario is not None:
         advertencias.append(f"Escenario {escenario.nombre!r}: personal x{escenario.factor_global:g} "
                             f"(por finca: {len(escenario.factor_por_finca)} con factor propio).")
@@ -177,6 +192,10 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         **({"personas_sinteticas": sinteticas} if escenario is not None else {}),
     }
     parametros_corrida = {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo}
+    if agrupar_fincas:
+        parametros_corrida["agrupar_fincas"] = True
+        parametros_corrida["clusters"] = [c for c in clusters if len(c) > 1]
+        resumen["rutas_multifinca"] = sum(len(f["fincas"]) > 1 for f in filas)
     if escenario is not None:
         parametros_corrida["escenario"] = {
             "id": escenario.id, "nombre": escenario.nombre, "factor_global": escenario.factor_global,

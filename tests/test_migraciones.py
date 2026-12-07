@@ -12,7 +12,8 @@ from app.db.migraciones import Migracion, preparar_base, version_esperada
 USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_version_base",
                    "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos",
                    "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas",
-                   "test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas"}
+                   "test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas",
+                   "test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas"}
 
 
 @pytest.fixture(autouse=True)
@@ -236,3 +237,25 @@ def test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corrida
     with e.connect() as con:
         assert con.exec_driver_sql("SELECT id, escenario_id FROM corridas").one() == (1, None)
     assert _respaldos(tmp_path)
+
+
+@pytest.mark.parametrize("sellada", [0, 4], ids=["sin_version", "version_4"])
+def test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas(tmp_path, sellada):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("ALTER TABLE corrida_rutas DROP COLUMN fincas")
+        con.exec_driver_sql("INSERT INTO usuarios (usuario, nombre, clave_hash, rol, activo, creado) "
+                            "VALUES ('u', 'U', 'x', 'admin', 1, '2026-01-01')")
+        con.exec_driver_sql("INSERT INTO corridas (usuario_id, creada, parametros, resumen) "
+                            "VALUES (1, '2026-01-01', '{}', '{}')")
+        con.exec_driver_sql("INSERT INTO corrida_rutas (corrida_id, ruta_simulada, finca_id, paraderos, personas, km, "
+                            "minutos_max, tipo_bus, capacidad, buses, costo_total) "
+                            "VALUES (1, 1, 1, '[]', 5, 1.0, 2.0, 'BUS', 40, 1, 100.0)")
+        con.commit()
+    mig._fijar_version(e, sellada)
+    preparar_base(e)
+    assert _version(e) == version_esperada() >= 5
+    assert "fincas" in _columnas(e, "corrida_rutas")
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT personas, fincas FROM corrida_rutas").one() == (5, None)

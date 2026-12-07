@@ -11,6 +11,7 @@ from app.schemas.comun import FechaUTC, IdRef
 class ParametrosIn(BaseModel):
     velocidad_kmh: float | None = Field(default=None, gt=0, le=settings.velocidad_max_kmh)
     tiempo_max_min: float | None = Field(default=None, gt=0, le=settings.tiempo_max_limite_min)
+    agrupar_fincas: bool = False  # rutas que bajan personas en varias fincas cercanas (2.2)
     escenario_id: IdRef | None = None  # escala la demanda y la línea base (2.3)
 
 
@@ -19,6 +20,12 @@ class ParaderoRuta(BaseModel):
     nombre: str | None
     lat: float | None
     lon: float | None
+
+
+class FincaRuta(BaseModel):
+    id: int
+    nombre: str | None = None
+    personas: int
 
 
 class RutaOut(BaseModel):
@@ -35,6 +42,8 @@ class RutaOut(BaseModel):
     costo_total: float
     # Recorrido por calles [[lat, lon], ...]; null si se calculó en línea recta (o corrida anterior).
     geometria: list[tuple[float, float]] | None = None
+    # Fincas en orden de descarga; null en corridas anteriores (una sola finca: finca_id).
+    fincas: list[FincaRuta] | None = None
 
 
 class SinServicioOut(BaseModel):

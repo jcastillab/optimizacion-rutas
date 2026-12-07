@@ -51,7 +51,8 @@ def test_el_post_responde_202_con_el_trabajo_y_termina_con_la_corrida(admin):
     assert r.status_code == 202
     t = r.json()
     assert t["estado"] in ("pendiente", "ejecutando", "terminado")
-    assert t["parametros"] == {"velocidad_kmh": 30.0, "tiempo_max_min": None, "escenario_id": None}
+    assert t["parametros"] == {"velocidad_kmh": 30.0, "tiempo_max_min": None, "escenario_id": None,
+                               "agrupar_fincas": False}
     fin = _esperar(admin, t["id"])
     assert fin["estado"] == "terminado" and fin["error"] is None
     assert fin["iniciado"] and fin["terminado"]
