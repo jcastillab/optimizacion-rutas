@@ -22,6 +22,35 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-006 · 2026-12-07 · Clarke-Wright: memorizar km y costo por ruta (C9a)
+- **Tipo:** mejora (rendimiento)
+- **Requerimiento / tarea:** C9a del plan.
+- **Qué se hizo:** en `construir_rutas` (`simulador_rutas.py`) `km_de` y `costo_de` guardan su
+  resultado por secuencia de paraderos (`tuple(ruta)`), dentro de la propia llamada. Se añadieron
+  4 tests de caracterización con los resultados fijados **antes** del cambio.
+- **Por qué:** `_fusionar_mejor` y `_reubicar` reevalúan en cada iteración las mismas rutas y las
+  mismas concatenaciones; el tiempo crecía de forma cúbica. Con clusters multi-finca y escenarios
+  (plan 2.2 y 2.3) habrá más paraderos por corrida y varias corridas. Es el mismo cálculo con el
+  mismo orden de suma, así que no cambia ningún resultado.
+  Alternativas descartadas: reescribir con matriz de ahorros clásica de Clarke-Wright (cambia el
+  algoritmo y obligaría a medir contra la línea base); caché global entre llamadas (estado
+  compartido, mismo problema que C6).
+- **Archivos tocados:** `app/services/simulador_rutas.py` (memo en `construir_rutas`),
+  `tests/test_simulador_rutas.py` (+4 tests: n=15 con 3 semillas exactas y n=40 con costo, km y forma).
+- **Impacto:** ninguno en resultados, API ni esquema. Memoria: crece con las concatenaciones
+  evaluadas (≈ O(n²) tuplas por corrida de una finca, liberadas al terminar).
+- **Verificación:** tests de caracterización verdes antes y después; comparación de salidas completas
+  (rutas, orden y km) idéntica en n=15, 40 y 80 con 3 semillas cada una. Tiempos (3 corridas):
+  n=40 0,27 s → 0,07 s; n=80 2,1 s → 0,34 s; una corrida n=160: 0,69 s. `pytest -q` → 283 pasan,
+  11 omitidos. Hoy, con los datos reales (decenas de paraderos por finca), el simulador ya era rápido:
+  la ganancia es para tamaños mayores.
+- **Observación:** pasó de 12 a 11 omitidos porque `tests/web/test_seguridad.py:286` se omite si no
+  hay build del frontend; al compilarlo (BIT-005) ahora corre y pasa (valida la CSP contra el build real).
+- **Horas:** estimadas 5 · reales ~1,5
+- **Pendientes / riesgos:** el voraz y el MILP no se tocaron. `ruff` marca 2 RUF007 en este archivo
+  (`zip` → `pairwise`) que ya existían. La ejecución en segundo plano (C9b) sigue pendiente.
+- **Commit:** pendiente.
+
 ### BIT-005 · 2026-12-07 · Contrato y modelos del frontend alineados con el código (C7)
 - **Tipo:** docs
 - **Requerimiento / tarea:** C7 del plan.

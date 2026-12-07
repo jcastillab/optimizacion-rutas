@@ -190,3 +190,46 @@ def test_simular_heuristica_elige_la_de_menor_costo_por_finca():
     costo = lambda f: sum(elegir_bus(sum(7 for _ in r), BUSES_T)[2] for r, _ in f(d, FINCA, 25.0, 60.0, BUSES_T)[0])
     BUSES_T = catalogo_buses(tarifas)
     assert rutas["costo_total"].sum() == min(costo(construir_rutas), costo(construir_rutas_voraz))
+
+
+# --- Caracterización de Clarke-Wright + reubicación (C9a) ---
+# Resultados fijados ANTES de cachear km_de/costo_de: la optimización de rendimiento no puede
+# cambiar ni las rutas, ni su orden, ni los km.
+
+_BUSES_CW = [Bus("MICRO", 19, 315000.0), Bus("BUSETA", 25, 378000.0), Bus("BUS", 40, 458000.0)]
+_FINCA_CW = (4.70, -74.10)
+
+_REFERENCIA_N15 = {
+    1: [([1, 2, 3, 6], 22.045115), ([4, 5, 11], 20.732699), ([7, 9], 15.110777),
+        ([8, 10], 13.001466), ([13, 14], 20.347054), ([15, 12], 10.776796)],
+    2: [([1, 2, 5], 21.566003), ([3, 4, 6], 23.446062), ([10, 11, 15], 18.005887),
+        ([13, 7, 8, 9, 12, 14], 22.024991)],
+    3: [([1, 2, 5, 7], 22.727891), ([3, 4], 20.459492), ([6, 8], 23.816868),
+        ([9, 15], 16.015982), ([10, 11], 11.636475), ([12, 13, 14], 24.838691)],
+}
+
+
+def _instancia_cw(semilla, n):
+    import random
+
+    r = random.Random(semilla)
+    return pd.DataFrame(
+        [(i, r.randint(2, 14), 4.70 + r.uniform(-.08, .08), -74.10 + r.uniform(-.08, .08))
+         for i in range(1, n + 1)], columns=["parada_id", "personas", "lat", "lon"])
+
+
+@pytest.mark.parametrize("semilla", [1, 2, 3])
+def test_clarke_wright_n15_da_exactamente_las_rutas_de_referencia(semilla):
+    rutas, sin = construir_rutas(_instancia_cw(semilla, 15), _FINCA_CW, 25.0, 60.0, _BUSES_CW)
+    assert sin == []
+    assert [(r, round(km, 6)) for r, km in rutas] == _REFERENCIA_N15[semilla]
+
+
+def test_clarke_wright_n40_conserva_costo_km_y_forma_de_referencia():
+    dem = _instancia_cw(1, 40)
+    rutas, _ = construir_rutas(dem, _FINCA_CW, 25.0, 60.0, _BUSES_CW)
+    por = dict(zip(dem["parada_id"], dem["personas"]))
+    assert len(rutas) == 16
+    assert sum(elegir_bus(sum(por[p] for p in r), _BUSES_CW)[2] for r, _ in rutas) == 5435000.0
+    assert sum(km for _, km in rutas) == pytest.approx(286.61465, abs=1e-5)
+    assert sorted(len(r) for r, _ in rutas) == [2] * 11 + [3, 3, 4, 4, 4]

@@ -78,12 +78,24 @@ def construir_rutas(
     carga = dict(zip(dem["parada_id"], dem["personas"]))
     sin_servicio = [p for p, c in coords.items() if haversine_km(c, destino) > max_km]
 
+    # km y costo dependen solo de la secuencia: _fusionar_mejor y _reubicar vuelven a evaluar las
+    # mismas rutas (y las mismas concatenaciones) en cada iteración, así que se memorizan.
+    # Es el mismo cálculo y el mismo orden de suma: el resultado es idéntico, solo más rápido.
+    memo_km: dict[tuple[int, ...], float] = {}
+    memo_costo: dict[tuple[int, ...], float] = {}
+
     def km_de(ruta: list[int]) -> float:
-        tramos = sum(haversine_km(coords[a], coords[b]) for a, b in zip(ruta, ruta[1:]))
-        return tramos + haversine_km(coords[ruta[-1]], destino)
+        clave = tuple(ruta)
+        if clave not in memo_km:
+            tramos = sum(haversine_km(coords[a], coords[b]) for a, b in zip(ruta, ruta[1:]))
+            memo_km[clave] = tramos + haversine_km(coords[ruta[-1]], destino)
+        return memo_km[clave]
 
     def costo_de(ruta: list[int]) -> float:
-        return elegir_bus(sum(carga[p] for p in ruta), buses)[2]
+        clave = tuple(ruta)
+        if clave not in memo_costo:
+            memo_costo[clave] = elegir_bus(sum(carga[p] for p in ruta), buses)[2]
+        return memo_costo[clave]
 
     rutas = {p: [p] for p in coords if p not in sin_servicio}
     # Cada paso baja el costo total de forma estricta: el ciclo termina.
