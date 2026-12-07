@@ -1,8 +1,8 @@
 """Baseline para medir la heurística de orden de paradas.
 
-Compara, por ruta, tres longitudes de camino abierto (haversine):
+Compara, por ruta, tres longitudes de camino abierto (distancia activa de ``distancia.py``):
 - **original**: las paradas en el orden en que vienen en el archivo fuente;
-- **heurística**: ``ordenar_paradas`` (vecino más cercano + 2-opt);
+- **heurística**: ``ordenar_paradas`` (vecino más cercano de varios inicios + 2-opt + Or-opt);
 - **óptimo exacto**: Held-Karp, solo para rutas de hasta
   ``settings.max_paradas_optimo_exacto`` paradas.
 

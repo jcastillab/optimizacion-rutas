@@ -9,8 +9,8 @@ un reporte de reconciliación.
 
 1. **El orden de visita de las paradas de una ruta existente es una
    heurística TSP de camino abierto, no LP.**
-   Vecino más cercano + 2-opt sobre distancia haversine
-   (`app/services/orden_paradas.py`). Cualquier cambio al algoritmo se mide
+   Vecino más cercano desde varios inicios + 2-opt y Or-opt, sobre la distancia
+   activa (calles o línea recta, `app/services/orden_paradas.py`). Cualquier cambio al algoritmo se mide
    contra el baseline (regla 2). Es independiente del simulador de rutas
    nuevas, que sí tiene una variante MILP opcional (`optimizador_milp.py`,
    `highspy`/HiGHS directo; `pulp` ya no está) y su heurística por defecto.
@@ -183,9 +183,11 @@ cd frontend; npm install; npm run build; cd ..
    y `data/mapa_rutas.html` abre con todas las rutas.
 3. Si tocaste el orden de paradas: corre `scripts\evaluar_baseline.py` antes y
    después y reporta el gap medio/máximo y las rutas en el óptimo. Referencia
-   2026-10-23 (línea recta, `TRANSPORTE_MODO_DISTANCIA=haversine`): 12/14 rutas en el
-   óptimo, gap medio 0,38 %, máximo 4,38 %. Por carretera (2026-12-07): 12/14, gap medio
-   1,08 %, máximo 14,47 % (la heurística pierde calidad con la métrica de calles).
+   2026-12-07 con Or-opt y varios inicios: 14/14 rutas en el óptimo, gap 0 %, en línea
+   recta (`TRANSPORTE_MODO_DISTANCIA=haversine`) y por carretera. Antes (solo 2-opt):
+   recta 12/14, medio 0,38 %, máximo 4,38 %; carretera 12/14, medio 1,08 %, máximo
+   14,47 %. El óptimo exacto solo existe hasta 12 paradas; las rutas de 13 a 44 no se
+   pueden verificar así (ver BIT-015).
 
 ## Cómo se trabaja aquí
 

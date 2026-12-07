@@ -22,6 +22,42 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-015 · 2026-12-07 · Orden de paradas para calles: Or-opt, 2-opt con inicio libre y varios inicios
+- **Tipo:** mejora (algoritmo)
+- **Requerimiento / tarea:** consecuencia de BIT-014: con distancias de calles el gap de la heurística subió
+  de 0,38 % a 1,08 % (máximo 14,47 %).
+- **Qué se hizo** (`app/services/orden_paradas.py`):
+  1. **2-opt con inicio libre:** antes no podía invertir el prefijo del camino, pero en un camino abierto el
+     primer paradero también es libre.
+  2. **Or-opt:** mueve tramos de 1 a 3 paradas a otra posición, con o sin invertirlos; alterna con 2-opt hasta
+     que ninguno acorte el camino.
+  3. **Varios inicios:** vecino más cercano desde los `orden_inicios_max` (8, config) paraderos más alejados
+     del centroide; se queda el camino más corto (empate por índices: determinista).
+  Nueva `ordenar_por_matriz(dist)` (función pura, probada con matrices tipo calles).
+- **Por qué:** la métrica de calles no es euclídea y 2-opt desde un solo inicio se queda en óptimos locales
+  malos. Alternativas descartadas: Held-Karp para todo (no escala: 44 paradas), solver MILP para el orden
+  (desproporcionado), Lin-Kernighan completo (más código sin necesidad aparente: ya se llega al óptimo).
+- **Medición (regla 2), `scripts/evaluar_baseline.py`, 14 variantes con óptimo exacto (≤12 paradas):**
+  | | Antes | Ahora |
+  |---|---|---|
+  | Línea recta | 12/14 · medio 0,38 % · máx 4,38 % | **14/14 · 0 % · 0 %** |
+  | Carretera | 12/14 · medio 1,08 % · máx 14,47 % | **14/14 · 0 % · 0 %** |
+  Km totales de la heurística (variantes sin duplicar): carretera LABORAL 486,0 → 480,3 km (−1,2 %),
+  FESTIVO 198,3 → 191,8 km (−3,3 %); recta LABORAL 324,2 → 322,4 km, FESTIVO 113,9 → 112,6 km.
+  Convergencia en las 28 variantes (hasta 44 paradas, carretera): 1 inicio 1783,67 km · 3 inicios 1782,58 ·
+  8 inicios 1782,58 · 30 inicios 1782,20 (8 ya está a 0,02 % de lo que da probar 30); tiempo total 0,4 s.
+- **Archivos tocados:** `app/services/orden_paradas.py`, `app/services/baseline_orden.py` (docstring),
+  `app/core/config.py` (`orden_inicios_max`), `tests/test_orden_paradas.py` (+7 pruebas), `AGENTS.md`.
+- **Impacto:** cambia el orden de visita calculado (ETL/mapa estático/baseline). No toca esquema ni API.
+  Las rutas del simulador no cambian: su orden sale de Clarke-Wright/MILP, no de esta heurística.
+- **Verificación:** pytest verde, ruff limpio; en matrices aleatorias tipo calles (n=8, 60 instancias) el
+  nuevo método tiene menor gap medio y máximo que NN+2-opt y cae en el óptimo en ≥54 de 60.
+- **Horas:** estimadas 4 · reales ~1,5
+- **Pendientes / riesgos:** (1) no se puede probar contra el óptimo en rutas de más de 12 paradas (hay hasta
+  44): solo se sabe que más inicios mejoran apenas (0,02 %), lo que sugiere que está cerca pero no lo prueba;
+  una cota inferior (árbol de expansión mínima) lo acotaría. (2) El orden usa km promedio de ambos sentidos.
+- **Commit:** pendiente.
+
 ### BIT-014 · 2026-12-07 · Distancia por carretera con motor propio (Valhalla) en el optimizador y el mapa
 - **Tipo:** mejora (algoritmo, datos, esquema, API, frontend)
 - **Requerimiento / tarea:** pedido del usuario: rutas por carreteras reales, con motor propio, y que el

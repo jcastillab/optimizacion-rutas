@@ -78,6 +78,8 @@ class Settings(BaseSettings):
     # Máximo de paradas para calcular el óptimo exacto (Held-Karp, O(n²·2ⁿ))
     # al medir la heurística contra el baseline. 12 paradas ≈ 600 mil pasos.
     max_paradas_optimo_exacto: int = 12
+    # Orden de paradas (app/services/orden_paradas.py): inicios probados (los más alejados del centroide).
+    orden_inicios_max: int = 8
 
     # Gap (%) por debajo del cual se cuenta que la heurística llegó al óptimo
     # (absorbe el ruido de punto flotante al sumar tramos en otro orden).
