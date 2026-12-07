@@ -22,6 +22,49 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-007 · 2026-12-07 · Sistema de migraciones de esquema (C1) y arreglo de `crear_admin`
+- **Tipo:** infraestructura (+ corrección)
+- **Requerimiento / tarea:** C1 del plan; prerrequisito de escenarios, paraderos, jornadas y clusters.
+- **Qué se hizo:**
+  - Nuevo `app/db/migraciones.py`: la versión del esquema vive en `PRAGMA user_version`.
+    `preparar_base` crea y sella una base nueva; sella como v1 una base anterior que coincida con los
+    modelos; si hay migraciones pendientes hace copia previa (API de respaldo de SQLite) y aplica cada
+    una en su propia transacción `BEGIN IMMEDIATE` junto con el cambio de versión; rechaza bases de
+    versión mayor y bases antiguas que no coinciden. `verificar_esquema` queda como red de seguridad.
+  - `app/api/main.py` (arranque) y `scripts/crear_admin.py` usan `preparar_base`.
+  - Regla 9 en `AGENTS.md`: todo cambio de columnas o tablas lleva una migración.
+  - Contrato e informe actualizados.
+  - Hallazgo y arreglo: `crear_admin.py` fallaba con «unable to open database file» si `data/` no
+    existía, y `data/` no se versiona, así que el primer paso de la instalación se rompía en un clon
+    limpio. Ahora crea la carpeta (`preparar_directorio`).
+- **Por qué:** antes cualquier columna nueva dejaba inservible un `data/app.db` existente
+  (`verificar_esquema` abortaba) y la única salida era borrar la base. Los 4 requerimientos añaden
+  columnas y tablas, así que sin esto cada fase obligaba a perder datos.
+  Alternativa descartada: Alembic. Aporta autogeneración y soporte multi-motor, pero añade una
+  dependencia, un directorio de configuración y modo batch para casi todo `ALTER` en SQLite; el
+  proyecto es de un solo motor, con esquema pequeño, evita dependencias (hashing con stdlib, UI sin
+  librerías) y las migraciones se escriben a mano de todas formas. Se puede pasar a Alembic más
+  adelante: el número de versión ya está definido.
+- **Archivos tocados:** `app/db/migraciones.py` (nuevo), `app/api/main.py`, `scripts/crear_admin.py`,
+  `tests/test_migraciones.py` (9 tests, nuevo), `tests/web/test_migraciones_arranque.py` (1),
+  `tests/test_crear_admin.py` (2, nuevo), `docs/CONTRATO_API.md`, `docs/INFORME_CODIGO.md`, `AGENTS.md`.
+- **Impacto:** una base existente sin versión se sella como v1 al primer arranque (no cambia datos ni
+  tablas). Sin migraciones registradas hoy no hay copias ni cambios de esquema. El archivo SQLite
+  queda con `user_version=1`. Bases más antiguas que el esquema vigente (por ejemplo sin columnas de
+  snapshot) siguen rechazándose con el mismo mensaje que antes.
+- **Verificación:** tests primero (fallaban por no existir el módulo). Cubren: base nueva; sellado sin
+  tocar datos; rechazo de base incompatible sin sellarla; migración pendiente con datos y copia previa
+  verificada (la copia conserva v1 y los datos); reversión completa si falla (el DDL parcial se
+  deshace); orden, una sola vez y desordenadas; versión mayor; otro proceso ya migró; migraciones
+  consecutivas; arranque de la app; `crear_admin` en carpeta inexistente (subproceso real).
+  `pytest -q` → 295 pasan, 11 omitidos; `ruff` limpio en los archivos nuevos o tocados.
+- **Horas:** estimadas 10 · reales ~2,5
+- **Pendientes / riesgos:** no se probó contra un `data/app.db` real (no existe en este equipo) ni con
+  dos procesos arrancando de verdad a la vez; la concurrencia se prueba solo simulando que otro
+  proceso ya migró. Para otro motor distinto de SQLite solo hay `create_all`. Las copias `.bak` no se
+  borran solas.
+- **Commit:** pendiente.
+
 ### BIT-006 · 2026-12-07 · Clarke-Wright: memorizar km y costo por ruta (C9a)
 - **Tipo:** mejora (rendimiento)
 - **Requerimiento / tarea:** C9a del plan.

@@ -9,7 +9,8 @@ se cambia aquí primero.
 app/                   Backend Python (paquete existente)
   core/                config.py, logging_config.py, errores.py, seguridad.py, seguridad_http.py,
                        limitador.py (límite de login por IP, en memoria)
-  db/                  base.py (engine/sesión), modelos.py, esquema.py (verifica la base al arrancar)
+  db/                  base.py (engine/sesión), modelos.py, migraciones.py (versión del esquema),
+                       esquema.py (verifica que la base coincida con los modelos)
   schemas/             pydantic: entrada/salida por recurso
   repository/          acceso a datos por recurso (auditoria, corridas, intentos, usuarios, base)
   api/                 main.py (create_app), deps.py, crud.py (fábrica de CRUD), routers/*.py
@@ -187,10 +188,22 @@ maestro no cruzan con el catálogo de rutas.
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
 | `parametros` | clave PK, valor |
 
-Claves foráneas activas (`PRAGMA foreign_keys=ON`). Tablas con `create_all` al
-arrancar. Alembic queda fuera de la primera versión (`shortcut`): `create_all` no altera tablas
-existentes, así que `esquema.verificar_esquema` compara la base con los modelos al arrancar y
-aborta con un mensaje claro si falta una columna (o sobra una obligatoria sin valor por defecto).
+Claves foráneas activas (`PRAGMA foreign_keys=ON`).
+
+**Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema descrito arriba. Al arrancar
+(`preparar_base`, también desde `scripts/crear_admin.py`):
+
+- base nueva: se crean las tablas y se sella con la última versión;
+- base existente sin versión (anterior a este sistema): si coincide con los modelos se sella como `1`;
+  si no (falta una columna, o sobra una obligatoria sin valor por defecto) la app no arranca y explica por qué;
+- base con versión menor: copia previa `<base>.v<N>.<fecha>.bak` (API de respaldo de SQLite) y migraciones
+  pendientes en orden, cada una en su propia transacción junto con el cambio de versión (si falla, se
+  revierte y la app no arranca);
+- base con versión mayor que la app: no arranca (no hay migraciones hacia atrás).
+
+`esquema.verificar_esquema` sigue comparando la base con los modelos al final como red de seguridad.
+Todo cambio de columnas o tablas = una migración nueva con versión consecutiva (regla 9 de AGENTS.md).
 
 ## Pantallas del frontend
 

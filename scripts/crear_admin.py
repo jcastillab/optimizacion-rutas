@@ -19,7 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.config import settings
 from app.core.seguridad import clave_trivial, hash_clave
-from app.db.base import Base, crear_engine, crear_sessionmaker
+from app.db.base import crear_engine, crear_sessionmaker, preparar_directorio
+from app.db.migraciones import preparar_base
 from app.db.modelos import Usuario
 from app.repository.auditoria import registrar_evento
 from app.repository.usuarios import por_nombre
@@ -61,8 +62,9 @@ def main() -> int:
         print("La clave es demasiado simple: mezcla más caracteres, sin secuencias ni repeticiones.", file=sys.stderr)
         return 2
 
+    preparar_directorio(settings.db_url)  # data/ no se versiona: en un clon limpio no existe
     engine = crear_engine(settings.db_url)
-    Base.metadata.create_all(engine)
+    preparar_base(engine)  # crea, sella o migra; la app hará lo mismo al arrancar
     with crear_sessionmaker(engine)() as db:
         if por_nombre(db, usuario):
             print(f"Ya existe el usuario {usuario!r}.", file=sys.stderr)

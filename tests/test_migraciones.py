@@ -1,0 +1,155 @@
+"""Migraciones de esquema (C1): versión en PRAGMA user_version, copia previa y reversión si falla."""
+
+import sqlite3
+
+import pytest
+
+from app.db import migraciones as mig
+from app.db.base import Base, crear_engine
+from app.db.migraciones import Migracion, preparar_base, version_esperada
+
+
+def _engine(tmp_path):
+    return crear_engine(f"sqlite:///{(tmp_path / 't.db').as_posix()}")
+
+
+def _version(engine) -> int:
+    with engine.connect() as con:
+        return con.exec_driver_sql("PRAGMA user_version").scalar()
+
+
+def _columnas(engine, tabla) -> list[str]:
+    with engine.connect() as con:
+        return [f[1] for f in con.exec_driver_sql(f'PRAGMA table_info("{tabla}")').fetchall()]
+
+
+def _finca(engine, nombre="A"):
+    with engine.connect() as con:
+        con.exec_driver_sql("INSERT INTO fincas (nombre, lat, lon, activo) VALUES (?, 4.7, -74.1, 1)", (nombre,))
+        con.commit()
+
+
+def _respaldos(tmp_path):
+    return sorted(tmp_path.glob("t.db.v*.bak"))
+
+
+def _add(sql):
+    return lambda con: con.exec_driver_sql(sql)
+
+
+def test_las_migraciones_registradas_son_consecutivas_desde_la_version_base():
+    versiones = [m.version for m in mig.MIGRACIONES]
+    assert versiones == list(range(mig.VERSION_BASE + 1, mig.VERSION_BASE + 1 + len(versiones)))
+    assert version_esperada() == (versiones[-1] if versiones else mig.VERSION_BASE)
+
+
+def test_base_nueva_crea_las_tablas_y_queda_en_la_ultima_version(tmp_path):
+    e = _engine(tmp_path)
+    preparar_base(e)
+    assert _columnas(e, "fincas")
+    assert _version(e) == version_esperada()
+    assert _respaldos(tmp_path) == []
+
+
+def test_base_sin_version_y_compatible_se_sella_como_base_sin_tocar_datos(tmp_path):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)  # como una base creada por la versión anterior de la app
+    _finca(e)
+    assert _version(e) == 0
+    preparar_base(e)
+    assert _version(e) == version_esperada()
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT nombre FROM fincas").scalar() == "A"
+    assert _respaldos(tmp_path) == []
+
+
+def test_base_sin_version_e_incompatible_se_rechaza_con_mensaje_claro(tmp_path):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("ALTER TABLE fincas RENAME COLUMN lat TO latitud")
+        con.commit()
+    with pytest.raises(RuntimeError, match="versión anterior"):
+        preparar_base(e)
+    assert _version(e) == 0  # no se sella una base que no coincide
+
+
+def test_migracion_pendiente_se_aplica_conserva_datos_y_deja_copia_previa(tmp_path, monkeypatch):
+    e = _engine(tmp_path)
+    preparar_base(e)
+    _finca(e)
+    monkeypatch.setattr(mig, "MIGRACIONES",
+                        [Migracion(2, "notas en fincas", _add("ALTER TABLE fincas ADD COLUMN notas TEXT"))])
+    preparar_base(e)
+    assert "notas" in _columnas(e, "fincas")
+    assert _version(e) == 2
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT nombre FROM fincas").scalar() == "A"
+    (copia,) = _respaldos(tmp_path)
+    anterior = sqlite3.connect(copia)
+    try:
+        assert anterior.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert "notas" not in [f[1] for f in anterior.execute("PRAGMA table_info(fincas)")]
+        assert anterior.execute("SELECT nombre FROM fincas").fetchone()[0] == "A"
+    finally:
+        anterior.close()
+
+
+def test_migracion_que_falla_se_revierte_completa_y_la_base_sigue_en_su_version(tmp_path, monkeypatch):
+    e = _engine(tmp_path)
+    preparar_base(e)
+    _finca(e)
+
+    def rota(con):
+        con.exec_driver_sql("ALTER TABLE fincas ADD COLUMN a TEXT")
+        raise ValueError("boom")
+
+    monkeypatch.setattr(mig, "MIGRACIONES", [Migracion(2, "rota", rota)])
+    with pytest.raises(RuntimeError, match="migración 2"):
+        preparar_base(e)
+    assert "a" not in _columnas(e, "fincas")  # el DDL parcial se deshizo
+    assert _version(e) == 1
+    assert len(_respaldos(tmp_path)) == 1
+
+
+def test_varias_migraciones_se_aplican_en_orden_y_solo_una_vez(tmp_path, monkeypatch):
+    e = _engine(tmp_path)
+    preparar_base(e)
+    orden = []
+
+    def paso(n, sql):
+        def _f(con):
+            orden.append(n)
+            con.exec_driver_sql(sql)
+        return _f
+
+    monkeypatch.setattr(mig, "MIGRACIONES", [
+        Migracion(3, "c", paso(3, "ALTER TABLE fincas ADD COLUMN c TEXT")),
+        Migracion(2, "b", paso(2, "ALTER TABLE fincas ADD COLUMN b TEXT")),  # desordenadas a propósito
+    ])
+    preparar_base(e)
+    preparar_base(e)  # reiniciar la app no reaplica nada
+    assert orden == [2, 3]
+    assert _version(e) == 3
+
+
+def test_base_de_una_version_mas_nueva_que_la_app_se_rechaza(tmp_path):
+    e = _engine(tmp_path)
+    preparar_base(e)
+    with e.connect() as con:
+        con.exec_driver_sql(f"PRAGMA user_version={version_esperada() + 5}")
+        con.commit()
+    with pytest.raises(RuntimeError, match="más nueva"):
+        preparar_base(e)
+
+
+def test_migracion_ya_aplicada_por_otro_proceso_se_omite(tmp_path, monkeypatch):
+    """Dos procesos arrancando a la vez: el segundo relee la versión bajo candado y no reaplica."""
+    e = _engine(tmp_path)
+    preparar_base(e)
+    llamadas = []
+    m = Migracion(2, "x", lambda con: llamadas.append(1))
+    monkeypatch.setattr(mig, "_leer_version", lambda engine: 2)  # bajo candado ya figura la 2
+    mig._aplicar(e, m)
+    assert llamadas == []
+    assert _version(e) == 1  # no tocó la versión: la otra instancia ya la había subido

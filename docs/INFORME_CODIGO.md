@@ -119,7 +119,8 @@ distancia.py  (haversine: el único cálculo de distancia)
 |---|---|
 | `base.py` | `Base` de SQLAlchemy, `crear_engine` (SQLite con claves foráneas, WAL, espera ante bloqueos), `crear_sessionmaker`, `preparar_directorio`, `ahora`, `plegar` (normaliza texto para búsquedas). |
 | `modelos.py` | Tablas del contrato: `usuarios`, `sesiones`, `fincas`, `paraderos`, `personas`, `tipos_bus`, `corridas`, `corrida_rutas`, `corrida_sin_servicio`, `eventos` (auditoría), `parametros`, `intentos_login`. |
-| `esquema.py` | `verificar_esquema`: como no hay Alembic, al arrancar compara la base con los modelos y avisa con un mensaje claro si es de una versión anterior (si no, la app arrancaría y fallaría después con 500). |
+| `migraciones.py` | `preparar_base`: crea, sella o migra el esquema usando `PRAGMA user_version`; copia previa y reversión si una migración falla. Reemplaza a Alembic (ver contrato). |
+| `esquema.py` | `verificar_esquema`: al final de `preparar_base` compara la base con los modelos y avisa con un mensaje claro si no coinciden (si no, la app arrancaría y fallaría después con 500). |
 
 ### 4.5 `app/schemas/` — contrato de entrada y salida
 
@@ -228,7 +229,7 @@ Conexión con la API: las páginas usan los servicios de `core/`, que llaman a `
 
 - En `config.py` no se usa `max_desvio_metros`. Los `milp_*` ya los lee `construir_rutas_milp` (un argumento explícito gana a la config).
 - Limitador de login en memoria: no sirve con varios procesos.
-- Sin Alembic: cambios de esquema requieren migrar a mano; `esquema.py` solo avisa.
+- Migraciones propias y mínimas (`migraciones.py`), no Alembic: sin autogeneración, cada cambio de esquema se escribe a mano en SQL. Para otro motor que no sea SQLite no hay migraciones (solo `create_all`).
 - Regla de duplicados (`regla_duplicados`) cambia el costo hasta 5,4 %: falta decidir cómo contar personas con varias asignaciones.
 - Los sectores de YARUMO se asociaron a puntos del KML por nombre: confirmar.
 - Un solo turno; el maestro trae turnos 1-4 que no se modelan.

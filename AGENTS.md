@@ -48,6 +48,11 @@ un reporte de reconciliación.
    va en el mismo commit que el cambio; sin entrada no se da por terminada la
    tarea. Numeración correlativa BIT-NNN, la más reciente arriba. Si el cambio
    toca la API o el esquema, se actualiza antes `docs/CONTRATO_API.md`.
+9. **Todo cambio de columnas o tablas lleva una migración** en
+   `app/db/migraciones.py` (versión consecutiva, SQL explícito, prueba que
+   parte de una base en la versión anterior con datos). La app aplica las
+   pendientes al arrancar, con copia previa de la base; sin migración, un
+   `data/app.db` existente deja de arrancar.
 
 ## Qué es realmente el núcleo
 
@@ -105,7 +110,7 @@ un reporte de reconciliación.
 app/core/             config (env TRANSPORTE_*), seguridad, errores, logs
 app/etl/             Excel -> tablas normalizadas -> CSV + reporte
 app/services/        distancia, orden de paradas, recorrido, simulador, importar
-app/api/ db/ ...     API FastAPI, modelos SQLAlchemy, schemas, repositorios
+app/api/ db/ ...     API FastAPI, modelos SQLAlchemy, migraciones, schemas, repositorios
 frontend/            Angular (standalone, sin librerías de UI)
 docs/                CONTRATO_API.md
 scripts/             CLIs: run_etl, build_map, simular_rutas, crear_admin, iniciar_app

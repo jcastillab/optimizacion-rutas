@@ -32,8 +32,8 @@ from app.core.seguridad_http import (
     hashes_scripts_inline,
 )
 from app.db import modelos  # noqa: F401  (registra las tablas en Base.metadata)
-from app.db.base import Base, crear_engine, crear_sessionmaker, preparar_directorio
-from app.db.esquema import verificar_esquema
+from app.db.base import crear_engine, crear_sessionmaker, preparar_directorio
+from app.db.migraciones import preparar_base
 
 
 def _servir_frontend(app: FastAPI, dist: Path) -> None:
@@ -60,8 +60,7 @@ def create_app(db_url: str | None = None, logs_dir: Path | None = None, frontend
     async def lifespan(_: FastAPI):
         configurar_logging(logs_dir or settings.logs_dir)
         preparar_directorio(url)
-        Base.metadata.create_all(engine)
-        verificar_esquema(engine)  # falla al arrancar con un mensaje claro si la base es de otra versión
+        preparar_base(engine)  # crea, sella o migra el esquema; falla con un mensaje claro si no puede
         yield
         engine.dispose()
         cerrar_logging()
