@@ -21,6 +21,9 @@ TABLA = [
     ("PATCH", "/api/usuarios/{id}", {}, 401, 403, 404),
     ("POST", "/api/importar/datos-locales", None, 401, 403, None),
     ("POST", "/api/simulador/ejecutar", None, 401, 422, 422),
+    # cuerpo inválido: llega al endpoint sin lanzar ningún trabajo (el éxito se prueba en test_trabajos)
+    ("POST", "/api/simulador/trabajos", {"velocidad_kmh": 0}, 401, 422, 422),
+    ("GET", "/api/simulador/trabajos/{id}", None, 401, 404, 404),
     ("GET", "/api/corridas", None, 401, 200, 200),
     ("GET", "/api/corridas/{id}", None, 401, 404, 404),
     ("DELETE", "/api/corridas/{id}", None, 401, 403, 404),

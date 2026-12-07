@@ -109,3 +109,10 @@ dialog h2 { margin-top: 0; }
 .toast { background: var(--superficie); border: 1px solid var(--ok); border-left-width: 5px; border-radius: 8px; padding: .6rem .9rem; display: flex; gap: .75rem; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.2); max-width: 24rem; }
 .toast.error { border-color: var(--error); }
 .toast .cerrar { background: none; border: 0; color: inherit; font-size: 1.2rem; cursor: pointer; }
+
+/* Mapa de la ruta (Leaflet) */
+.mapa-ruta { height: 28rem; width: 100%; border: 1px solid var(--borde); border-radius: 6px; }
+.mapa-ruta[hidden] { display: none; }
+.marca-parada { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #00b2a9;
+  color: #fff; border: 3px solid #fff; box-shadow: 0 0 3px rgba(0, 0, 0, .6); font: 700 13px/1 sans-serif; }
+.marca-finca { display: block; width: 26px; height: 26px; background: #e64393; border: 3px solid #fff; box-shadow: 0 0 3px rgba(0, 0, 0, .6); }

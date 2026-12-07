@@ -3,10 +3,21 @@
 import sqlite3
 
 import pytest
+from sqlalchemy import inspect
 
 from app.db import migraciones as mig
 from app.db.base import Base, crear_engine
 from app.db.migraciones import Migracion, preparar_base, version_esperada
+
+USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_version_base",
+                   "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos"}
+
+
+@pytest.fixture(autouse=True)
+def _sin_migraciones_reales(request, monkeypatch):
+    """Las pruebas del mecanismo parten de la lista vacía (base = versión 1) y registran las suyas."""
+    if request.node.originalname not in USAN_LAS_REALES:
+        monkeypatch.setattr(mig, "MIGRACIONES", [])
 
 
 def _engine(tmp_path):
@@ -153,3 +164,26 @@ def test_migracion_ya_aplicada_por_otro_proceso_se_omite(tmp_path, monkeypatch):
     mig._aplicar(e, m)
     assert llamadas == []
     assert _version(e) == 1  # no tocó la versión: la otra instancia ya la había subido
+
+
+@pytest.mark.parametrize("sellada", [0, 1], ids=["sin_version", "version_1"])
+def test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos(tmp_path, sellada):
+    """C9b: una base sin la tabla de trabajos (sin versión o en la 1) se actualiza sin perder datos."""
+    e = _engine(tmp_path)
+    v1 = [t for n, t in Base.metadata.tables.items() if n != "trabajos"]
+    Base.metadata.create_all(e, tables=v1)
+    mig._fijar_version(e, sellada)
+    _finca(e)
+    assert "trabajos" not in inspect(e).get_table_names()
+    preparar_base(e)
+    assert _version(e) == version_esperada() >= 2
+    assert _columnas(e, "trabajos") == ["id", "usuario_id", "tipo", "estado", "parametros", "creado",
+                                        "iniciado", "terminado", "corrida_id", "error"]
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT nombre FROM fincas").scalar() == "A"
+    (copia,) = _respaldos(tmp_path)
+    anterior = sqlite3.connect(copia)
+    try:
+        assert anterior.execute("PRAGMA user_version").fetchone()[0] == 1
+    finally:
+        anterior.close()

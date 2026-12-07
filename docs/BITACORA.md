@@ -22,6 +22,101 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-013 · 2026-12-07 · Mapa de rutas con fondo de terreno (Leaflet + teselas gratuitas)
+- **Tipo:** mejora (frontend + seguridad)
+- **Requerimiento / tarea:** pedido del usuario: ver el terreno de fondo bajo las rutas, con algo gratuito.
+- **Qué se hizo:** el mapa de la ruta (`shared/mapa-ruta.ts`), que era un SVG sin fondo, usa ahora Leaflet
+  (BSD, gratuito). Tres fondos conmutables con el control de la esquina: **Terreno** (OpenTopoMap, curvas de
+  nivel y relieve; por defecto), **Satélite** (Esri World Imagery) y **Calles** (OpenStreetMap). Paraderos
+  numerados en orden de visita, línea de recorrido, tramo punteado a la finca, zoom, escala y atribución.
+  `Parada` en `models.ts` admite `null` (como dice el contrato en corridas viejas) y los paraderos sin
+  coordenadas no se dibujan pero se avisan (cierra la parte de mapa de C11).
+- **Seguridad:** el CSP solo permitía imágenes propias; `img-src` se abre únicamente a los servidores de
+  teselas, que viven en `mapa_tiles_hosts` (config; regla 5, lo lee `construir_csp`). `connect-src` y
+  `script-src` no cambian. Prueba nueva en `test_seguridad.py`.
+- **Por qué estas fuentes:** no piden llave ni cuenta. Alternativas descartadas: Mapbox/Google/MapTiler
+  (llave y cuota), Stamen/Stadia (llave), teselas propias (cientos de MB, innecesario hoy).
+- **Archivos tocados:** `frontend/src/app/shared/{mapa-ruta.ts,mapa-ruta.spec.ts,corrida-resultado.ts}`,
+  `frontend/src/{styles.css,app/core/models.ts}`, `frontend/{angular.json,package.json,package-lock.json}`
+  (leaflet y @types/leaflet), `app/core/{config,seguridad_http}.py`, `app/api/main.py`,
+  `tests/web/test_seguridad.py`, `docs/CONTRATO_API.md`.
+- **Impacto:** sin cambios de esquema ni de API. Requiere internet para ver el fondo; sin red el mapa
+  muestra igualmente rutas y paraderos sobre gris.
+- **Verificación:** pytest 320 pasadas, ruff limpio; frontend 86 pruebas y build; en el navegador, con una
+  base desechable y un usuario de prueba, el mapa cargó terreno y, al cambiar, satélite, sin errores de CSP.
+- **Horas:** estimadas — · reales ~2
+- **Pendientes / riesgos:** (1) **Condiciones de uso:** OpenTopoMap y OpenStreetMap piden uso moderado
+  (válido para uso interno; si se publica la app a muchos usuarios conviene un proveedor con plan propio) y
+  Esri exige mostrar la atribución, que Leaflet ya muestra. (2) Las teselas se piden a terceros: les revelan
+  qué zona se mira, no datos de personas. (3) El mapa estático `data/mapa_rutas.html` (build_map) sigue sin
+  fondo; se puede dar el mismo tratamiento si se quiere. (4) Zoom máximo del terreno: 17.
+- **Commit:** pendiente.
+
+### BIT-012 · 2026-12-07 · `iniciar.bat`: arranque de un clic con recarga
+- **Tipo:** mejora (herramienta de uso diario)
+- **Requerimiento / tarea:** pedido del usuario: un script que arranque la app, abra el navegador y
+  reconstruya el frontend en cada inicio; lo mismo para el backend.
+- **Qué se hizo:** `iniciar.bat` (raíz) compila el frontend (`npm install` solo si falta `node_modules`;
+  si la compilación falla se detiene en vez de servir una versión vieja) y llama a
+  `scripts/iniciar_app.py --abrir --recargar`. Ese script gana dos opciones: `--abrir` (abre el navegador
+  cuando `/api/salud` responde; si ya hay una app en el puerto, solo la abre) y `--recargar` (uvicorn
+  reinicia el servidor al cambiar archivos de `app/`).
+- **Por qué:** los cambios del backend se ven al guardar y los del frontend al volver a ejecutar el .bat.
+  Alternativa descartada: `ng build --watch` en paralelo (segunda ventana y más complejidad; se puede
+  añadir si se quiere recarga del frontend sin reiniciar).
+- **Archivos tocados:** `iniciar.bat`, `scripts/iniciar_app.py`, `AGENTS.md`, `docs/BITACORA.md`.
+- **Impacto:** ninguno en datos ni contrato. Solo escucha en 127.0.0.1.
+- **Verificación:** servidor con `--recargar` en el puerto 8123: `/api/salud` 200 y `/` sirve el frontend.
+  El .bat completo (incluida la compilación y la apertura del navegador) no se ejecutó de punta a punta.
+  Efecto colateral: ese arranque aplicó la migración v2 a `data/app.db` real (copia previa
+  `data/app.db.v1.20261207-193706.bak`; es lo esperado al arrancar la app tras BIT-011).
+- **Horas:** estimadas — · reales ~0,5
+- **Pendientes / riesgos:** con `--recargar` el servidor se reinicia al guardar `app/`; un trabajo de
+  simulación en curso queda como interrumpido (BIT-011). Para uso sin desarrollo, `iniciar_app.py` sin opciones.
+- **Commit:** pendiente.
+
+### BIT-011 · 2026-12-07 · Simulación en segundo plano con estado (C9b)
+- **Tipo:** mejora (API, esquema, frontend)
+- **Requerimiento / tarea:** C9b del plan: que la simulación no bloquee la petición y se pueda ver su estado.
+- **Qué se hizo:**
+  - Tabla `trabajos` (modelo `Trabajo`, migración **v2**) y `app/services/trabajos.py`: crea el trabajo, lo
+    ejecuta en un hilo (`pendiente → ejecutando → terminado | error`), guarda la corrida y la auditoría
+    `simular` con el usuario que la pidió.
+  - API: `POST /api/simulador/trabajos` (202) y `GET /api/simulador/trabajos/{id}`. `POST /ejecutar` se
+    conserva síncrono (scripts y pruebas).
+  - Un solo trabajo activo a la vez (409 si hay otro); al arrancar, los trabajos que quedaron activos pasan
+    a `error` («El servidor se reinició…») para no bloquear para siempre.
+  - Errores de validación llegan al usuario tal cual; los inesperados se registran en el log y llegan como
+    mensaje genérico (no se filtran detalles internos).
+  - Frontend: la pantalla del simulador pide el trabajo y lo consulta cada segundo hasta que termina
+    (se cancela al salir de la pantalla); muestra el error del trabajo si falla.
+  - `migraciones.py` importa `app.db.modelos`: sin esa importación, `preparar_base` llamado desde un script
+    que no la hiciera vería un `Base.metadata` vacío y sellaría la base sin crear ni verificar nada.
+- **Por qué:** con datos reales y el MILP o bancos grandes el cálculo puede pasar de unos segundos; una
+  petición HTTP larga se corta en proxies y bloquea la pantalla. Alternativas descartadas: cola externa
+  (Celery/RQ: dependencia y proceso extra para un servidor de un solo uso), `BackgroundTasks` de FastAPI
+  (sin estado consultable) y un `multiprocessing` (SQLite y el estado compartido no lo justifican hoy).
+- **Error encontrado en la verificación (y corregido):** probando la migración sobre una copia de la
+  `data/app.db` real (versión 0) falló: la rama «sin versión» ejecuta `create_all`, que ya crea `trabajos`,
+  y luego la migración 2 chocaba con «table already exists». Ahora usa `CREATE TABLE IF NOT EXISTS`, hay
+  prueba para base sin versión y para base en versión 1, y queda anotado en el docstring de `_v2`.
+  Toda migración que cree una tabla debe tolerar que exista.
+- **Archivos tocados:** `app/db/{modelos,migraciones}.py`, `app/services/trabajos.py`,
+  `app/schemas/simulador.py`, `app/api/routers/simulador.py`, `app/api/main.py`, `docs/CONTRATO_API.md`,
+  `frontend/src/app/{core/models.ts,pages/simulador.ts,app.spec.ts,render.spec.ts}`,
+  `tests/web/{test_trabajos,test_permisos}.py`, `tests/test_migraciones.py` (las pruebas del mecanismo
+  ahora parten de la lista de migraciones vacía y solo las de la v2 usan la real).
+- **Impacto:** esquema v1 → v2 (tabla nueva, copia previa automática); contrato ampliado, nada roto.
+- **Verificación:** pytest 319 pasadas (+12: 8 de trabajos, 2 de migración, 2 filas de permisos); ruff limpio;
+  frontend 85 pruebas y `npm run build` sin errores; migración probada sobre una copia de `data/app.db`
+  (versión 2, tabla creada); pruebas de trabajos repetidas 3 veces sin intermitencias.
+- **Horas:** estimadas 10 · reales ~3
+- **Pendientes / riesgos:** el hilo vive en el proceso: con varios workers de uvicorn el «un solo activo»
+  seguiría valiendo (se decide en la base) pero un reinicio de uno marcaría como interrumpidos los trabajos
+  de todos; hoy se corre con un solo proceso. No hay cancelación ni progreso porcentual. No se probó en el
+  navegador contra datos reales (solo pruebas automáticas).
+- **Commit:** pendiente.
+
 ### BIT-010 · 2026-12-07 · Descompresión de `datos.zip`, organización de `datos/` y `data/` y verificación con datos reales
 - **Tipo:** datos (organización) + corrección
 - **Requerimiento / tarea:** pedido del usuario: descomprimir el zip, organizar las carpetas para el flujo de

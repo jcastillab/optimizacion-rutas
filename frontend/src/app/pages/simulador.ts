@@ -1,7 +1,9 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { repeat, switchMap, takeWhile } from 'rxjs';
 import { ApiError, ApiService } from '../core/api.service';
-import { Corrida } from '../core/models';
+import { Corrida, Trabajo } from '../core/models';
 import { NotificacionesService } from '../core/notificaciones.service';
 import { CorridaResultado } from '../shared/corrida-resultado';
 
@@ -26,7 +28,7 @@ import { CorridaResultado } from '../shared/corrida-resultado';
       </button>
     </form>
     <div aria-live="polite">
-      @if (cargando()) { <p class="estado">Calculando rutas, puede tardar unos segundos…</p> }
+      @if (cargando()) { <p class="estado">Calculando rutas en el servidor; puedes esperar aquí, el resultado queda en el historial…</p> }
       @if (error()) { <p class="estado error" role="alert">{{ error() }}</p> }
     </div>
     @if (corrida(); as c) {
@@ -38,6 +40,7 @@ import { CorridaResultado } from '../shared/corrida-resultado';
 export class Simulador {
   private api = inject(ApiService);
   private avisos = inject(NotificacionesService);
+  private destruido = inject(DestroyRef);
   velocidad: number | null = 25;
   tiempo: number | null = 60;
   corrida = signal<Corrida | null>(null);
@@ -54,16 +57,40 @@ export class Simulador {
     this.cargando.set(true);
     this.error.set('');
     this.errores.set({});
-    this.api.post<Corrida>('/simulador/ejecutar', cuerpo).subscribe({
-      next: (c) => { this.corrida.set(c); this.cargando.set(false); this.avisos.ok('Simulación terminada.'); },
-      error: (e: ApiError) => {
-        const porCampo = e.porCampo();
-        const propios = ['velocidad_kmh', 'tiempo_max_min'];
-        this.errores.set(Object.fromEntries(Object.entries(porCampo).filter(([k]) => propios.includes(k))));
-        const sueltos = (e.detalle ?? []).filter((d) => !propios.includes(d.campo)).map((d) => `${d.campo}: ${d.mensaje}`);
-        this.error.set([e.message, ...sueltos].join(' '));
-        this.cargando.set(false);
-      },
+    // La simulación corre en segundo plano en el servidor: se pide el trabajo y se consulta su estado.
+    this.api.post<Trabajo>('/simulador/trabajos', cuerpo).subscribe({
+      next: (t) => this.seguir(t.id),
+      error: (e: ApiError) => this.fallo(e),
     });
+  }
+
+  private seguir(id: number) {
+    this.api.get<Trabajo>(`/simulador/trabajos/${id}`).pipe(
+      repeat({ delay: 1000 }),
+      takeWhile((t) => t.estado === 'pendiente' || t.estado === 'ejecutando', true),
+      takeUntilDestroyed(this.destruido),
+    ).subscribe({
+      next: (t) => {
+        if (t.estado === 'error') { this.error.set(t.error ?? 'La simulación falló.'); this.cargando.set(false); }
+        if (t.estado === 'terminado') this.traerCorrida(t.corrida_id!);
+      },
+      error: (e: ApiError) => this.fallo(e),
+    });
+  }
+
+  private traerCorrida(id: number) {
+    this.api.get<Corrida>(`/corridas/${id}`).subscribe({
+      next: (c) => { this.corrida.set(c); this.cargando.set(false); this.avisos.ok('Simulación terminada.'); },
+      error: (e: ApiError) => this.fallo(e),
+    });
+  }
+
+  private fallo(e: ApiError) {
+    const porCampo = e.porCampo();
+    const propios = ['velocidad_kmh', 'tiempo_max_min'];
+    this.errores.set(Object.fromEntries(Object.entries(porCampo).filter(([k]) => propios.includes(k))));
+    const sueltos = (e.detalle ?? []).filter((d) => !propios.includes(d.campo)).map((d) => `${d.campo}: ${d.mensaje}`);
+    this.error.set([e.message, ...sueltos].join(' '));
+    this.cargando.set(false);
   }
 }

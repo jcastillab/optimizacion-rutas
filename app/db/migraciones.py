@@ -33,6 +33,7 @@ from pathlib import Path
 from sqlalchemy import inspect
 from sqlalchemy.engine import Connection, Engine
 
+from app.db import modelos  # noqa: F401  (registra las tablas en Base.metadata: sin esto create_all no haría nada)
 from app.db.base import Base
 from app.db.esquema import verificar_esquema
 
@@ -48,7 +49,28 @@ class Migracion:
     aplicar: Callable[[Connection], None]
 
 
-MIGRACIONES: list[Migracion] = []  # la siguiente a registrar es la versión 2
+def _v2(con: Connection) -> None:
+    """C9b: trabajos de simulación en segundo plano.
+
+    ``IF NOT EXISTS`` porque una base sin versión (0) pasa antes por ``create_all``, que ya crea las tablas
+    nuevas: toda migración que crea una tabla debe tolerar que exista.
+    """
+    con.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS trabajos (
+            id INTEGER NOT NULL PRIMARY KEY,
+            usuario_id INTEGER NOT NULL REFERENCES usuarios (id),
+            tipo VARCHAR(30) NOT NULL,
+            estado VARCHAR(15) NOT NULL,
+            parametros JSON NOT NULL,
+            creado DATETIME NOT NULL,
+            iniciado DATETIME,
+            terminado DATETIME,
+            corrida_id INTEGER,
+            error TEXT
+        )""")
+
+
+MIGRACIONES: list[Migracion] = [Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2)]
 
 
 def version_esperada() -> int:

@@ -102,5 +102,5 @@ export class CorridaResultado {
   corrida = input.required<Corrida>();
   // la corrida es un snapshot: los nombres salen de ella, no de los catálogos vivos
   fincas = computed(() => new Map((this.corrida().rutas ?? []).filter((r) => r.finca_nombre).map((r) => [r.finca_id, r.finca_nombre as string])));
-  nombres = (p: { nombre: string }[]) => p.map((x) => x.nombre).join(', ');
+  nombres = (p: { id: number; nombre: string | null }[]) => p.map((x) => x.nombre ?? '#' + x.id).join(', ');
 }

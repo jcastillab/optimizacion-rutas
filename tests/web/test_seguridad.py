@@ -265,6 +265,18 @@ def test_cabeceras_de_seguridad(anon):
     assert "script-src 'self' 'unsafe-inline'" not in csp
 
 
+def test_csp_permite_imagenes_solo_de_los_servidores_de_mapa_configurados():
+    from app.core.seguridad_http import construir_csp
+
+    img = next(p for p in construir_csp([], ["https://a.example", "https://*.b.example"]).split("; ")
+               if p.startswith("img-src"))
+    assert img == "img-src 'self' data: https://a.example https://*.b.example"
+    # Por defecto: los servidores de teselas de config y nada más (ni connect-src ni script-src se abren).
+    csp = construir_csp([], settings.mapa_tiles_hosts)
+    assert all(h in csp for h in settings.mapa_tiles_hosts) and "connect-src 'self'" in csp
+    assert "https:" not in csp.replace("https://", "")
+
+
 def _hashes_inline(html: str) -> list[str]:
     return ["'sha256-" + __import__("base64").b64encode(hashlib.sha256(s.encode()).digest()).decode() + "'"
             for s in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.DOTALL)]

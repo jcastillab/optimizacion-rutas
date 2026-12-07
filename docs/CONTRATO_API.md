@@ -50,7 +50,10 @@ data/app.db            SQLite (no versionado)   logs/app.log   Logs en JSON por 
   `origenes_permitidos`; sin ninguno `403`. Se valida `Host` (`hosts_permitidos`).
   Cabeceras: `X-Content-Type-Options`, `X-Frame-Options: DENY`,
   `Referrer-Policy: same-origin` y `Content-Security-Policy`. Swagger
-  (`/api/docs`) apagado salvo `TRANSPORTE_DOCS=1`.
+  (`/api/docs`) apagado salvo `TRANSPORTE_DOCS=1`. El CSP solo abre `img-src` a los servidores de
+  teselas del mapa (`mapa_tiles_hosts`: OpenTopoMap, Esri, OpenStreetMap); `connect-src` y
+  `script-src` siguen cerrados. Los datos del usuario no viajan a esos servidores: el navegador solo
+  pide imágenes por zona y zoom (eso sí les revela qué área se está mirando).
 - No se puede desactivar ni degradar al último admin activo (`409`).
 
 ## Formato de errores (todas las rutas)
@@ -154,6 +157,23 @@ maestro no cruzan con el catálogo de rutas.
   no cambia una corrida ya guardada. Las corridas del formato viejo (solo ids, sin snapshot) se
   completan al leerlas con la tabla viva; si el paradero o la finca ya no existe, `nombre`,
   `lat` y `lon` (o `finca_nombre`) llegan en `null`.
+- **Simulación en segundo plano** (la que usa la pantalla). `POST /api/simulador/trabajos` (admin y
+  lector), mismo cuerpo y validación que `/ejecutar`: crea el trabajo, lanza el cálculo en un hilo del
+  servidor y responde `202` al instante:
+
+```json
+{"id": 12, "estado": "pendiente", "parametros": {"velocidad_kmh": 25.0, "tiempo_max_min": null},
+ "creado": "...", "iniciado": null, "terminado": null, "corrida_id": null, "error": null}
+```
+
+  `GET /api/simulador/trabajos/{id}` devuelve el mismo objeto con el estado actual (`404` si no existe).
+  `estado`: `pendiente` → `ejecutando` → `terminado` (con `corrida_id`: se lee en `GET /api/corridas/{id}`)
+  o `error` (con `error`: el mensaje para el usuario). Reglas: solo un trabajo activo a la vez (`409`
+  `CONFLICTO` si ya hay uno `pendiente` o `ejecutando`, de cualquiera); los errores de validación (sin
+  buses o personas) llegan tal cual en `error`, cualquier otro falla con un mensaje genérico y el detalle
+  va a `logs/app.log`; al arrancar, los trabajos que quedaron activos por un reinicio pasan a `error`
+  («El servidor se reinició…»). La auditoría registra `simular` con el usuario que lo pidió.
+  `POST /api/simulador/ejecutar` sigue siendo síncrono y queda para scripts y pruebas.
 - `GET /api/corridas` (lista paginada, solo `id, creada, usuario, resumen`),
   `GET /api/corridas/{id}` (completa), `DELETE /api/corridas/{id}` (admin).
 - Sin personas o sin tipos de bus activos: `422` `VALIDACION` con mensaje claro.
@@ -185,13 +205,14 @@ maestro no cruzan con el catálogo de rutas.
 | `corridas` | id, usuario_id FK, creada, parametros (JSON), resumen (JSON) |
 | `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total |
 | `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
+| `trabajos` | id, usuario_id FK, tipo (`simulacion`), estado (`pendiente`/`ejecutando`/`terminado`/`error`), parametros (JSON), creado, iniciado, terminado, corrida_id (sin FK: la corrida puede borrarse), error |
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
 | `parametros` | clave PK, valor |
 
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema descrito arriba. Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b). Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;

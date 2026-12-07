@@ -106,7 +106,9 @@ describe('render con datos reales del API', () => {
     const f = TestBed.createComponent(Simulador);
     f.detectChanges();
     f.componentInstance.ejecutar();
-    http.expectOne('/api/simulador/ejecutar').flush(corrida);
+    http.expectOne('/api/simulador/trabajos').flush({ id: 3, estado: 'pendiente' });
+    http.expectOne('/api/simulador/trabajos/3').flush({ id: 3, estado: 'terminado', corrida_id: corrida.id, error: null });
+    http.expectOne(`/api/corridas/${corrida.id}`).flush(corrida);
     await estable(f);
     verifica(f.nativeElement);
   });

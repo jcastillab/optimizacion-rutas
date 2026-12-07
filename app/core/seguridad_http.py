@@ -21,12 +21,12 @@ def hashes_scripts_inline(html: str) -> list[str]:
             for s in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", html, re.DOTALL)]
 
 
-def construir_csp(hashes: list[str]) -> str:
+def construir_csp(hashes: list[str], img_hosts: list[str] | tuple[str, ...] = ()) -> str:
     return "; ".join([
         "default-src 'self'",
         "script-src 'self' " + " ".join(hashes) if hashes else "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",  # Angular inserta el CSS crítico en un <style>
-        "img-src 'self' data:",
+        " ".join(["img-src 'self' data:", *img_hosts]),  # img_hosts: teselas del mapa
         "font-src 'self' data:",
         "connect-src 'self'",
         "object-src 'none'",

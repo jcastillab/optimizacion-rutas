@@ -14,13 +14,18 @@ from app.api.deps import (
     usuario_actual,
 )
 from app.core.config import settings
-from app.db.modelos import Corrida
+from app.db.modelos import Corrida, Trabajo
 from app.repository import corridas as repo
 from app.repository.auditoria import registrar
 from app.repository.base import listar, obtener
 from app.schemas.comun import Pagina
-from app.schemas.simulador import CorridaOut, CorridaResumenOut, ParametrosIn
-from app.services import simulacion
+from app.schemas.simulador import (
+    CorridaOut,
+    CorridaResumenOut,
+    ParametrosIn,
+    TrabajoOut,
+)
+from app.services import simulacion, trabajos
 
 simulador = APIRouter(prefix="/simulador", tags=["simulador"])
 corridas = APIRouter(prefix="/corridas", tags=["corridas"])
@@ -38,6 +43,21 @@ def ejecutar(request: Request, params: ParametrosIn | None = Body(default=None),
                   {"parametros": c.parametros, "resumen": c.resumen})
         escritura.commit()
         return repo.a_completa(escritura, c)
+
+
+@simulador.post("/trabajos", response_model=TrabajoOut, status_code=202)
+def lanzar(request: Request, params: ParametrosIn | None = Body(default=None), db=Depends(get_db),
+           usuario=Depends(usuario_actual)):
+    """Pide una simulación en segundo plano; el estado se consulta en ``GET /simulador/trabajos/{id}``."""
+    t = trabajos.crear(db, usuario.id, (params or ParametrosIn()).model_dump())
+    db.commit()
+    trabajos.lanzar(request.app.state.sessionmaker, t.id)
+    return t
+
+
+@simulador.get("/trabajos/{id_}", response_model=TrabajoOut)
+def trabajo(id_: IdPath, db=Depends(get_db), _=Depends(usuario_actual)):
+    return obtener(db, Trabajo, id_, "El trabajo")
 
 
 @corridas.get("", response_model=Pagina[CorridaResumenOut])

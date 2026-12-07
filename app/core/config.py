@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     hosts_permitidos: list[str] = ["localhost", "127.0.0.1", "[::1]"]
     # Orígenes extra aceptados en escrituras (además del propio servidor): ng serve en desarrollo.
     origenes_permitidos: list[str] = ["http://localhost:4200", "http://127.0.0.1:4200"]
+    # Servidores de teselas del mapa (fondo de terreno/satélite/calles): el CSP deja cargar imágenes solo
+    # de aquí. Deben coincidir con las capas de frontend/src/app/shared/mapa-ruta.ts.
+    mapa_tiles_hosts: list[str] = ["https://*.tile.opentopomap.org", "https://server.arcgisonline.com",
+                                   "https://*.tile.openstreetmap.org"]
     frontend_dist: Path = PROJECT_ROOT / "frontend" / "dist" / "transporte" / "browser"
 
     datos_dir: Path = PROJECT_ROOT / "datos"

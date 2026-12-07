@@ -34,6 +34,7 @@ from app.core.seguridad_http import (
 from app.db import modelos  # noqa: F401  (registra las tablas en Base.metadata)
 from app.db.base import crear_engine, crear_sessionmaker, preparar_directorio
 from app.db.migraciones import preparar_base
+from app.services import trabajos
 
 
 def _servir_frontend(app: FastAPI, dist: Path) -> None:
@@ -61,6 +62,7 @@ def create_app(db_url: str | None = None, logs_dir: Path | None = None, frontend
         configurar_logging(logs_dir or settings.logs_dir)
         preparar_directorio(url)
         preparar_base(engine)  # crea, sella o migra el esquema; falla con un mensaje claro si no puede
+        trabajos.marcar_interrumpidos(app.state.sessionmaker)
         yield
         engine.dispose()
         cerrar_logging()
@@ -87,7 +89,7 @@ def create_app(db_url: str | None = None, logs_dir: Path | None = None, frontend
         hashes = hashes_scripts_inline((dist / "index.html").read_text(encoding="utf-8"))
     # Lo último que se añade es lo más externo: host y cabeceras cubren también las respuestas 500.
     app.add_middleware(MiddlewareSeguridad, hosts=[*settings.hosts_permitidos, *(hosts or [])],
-                       csp=construir_csp(hashes))
+                       csp=construir_csp(hashes, settings.mapa_tiles_hosts))
     return app
 
 

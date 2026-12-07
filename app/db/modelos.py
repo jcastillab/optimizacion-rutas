@@ -81,6 +81,21 @@ class Corrida(Base):
         cascade="all, delete-orphan", order_by="CorridaSinServicio.id")
 
 
+class Trabajo(Base):
+    """Simulación pedida a la API y ejecutada en segundo plano (C9b)."""
+    __tablename__ = "trabajos"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    tipo: Mapped[str] = mapped_column(String(30), default="simulacion")
+    estado: Mapped[str] = mapped_column(String(15), default="pendiente")  # pendiente|ejecutando|terminado|error
+    parametros: Mapped[dict] = mapped_column(JSON)
+    creado: Mapped[datetime] = mapped_column(default=ahora)
+    iniciado: Mapped[datetime | None] = mapped_column(default=None)
+    terminado: Mapped[datetime | None] = mapped_column(default=None)
+    corrida_id: Mapped[int | None] = mapped_column(default=None)  # sin FK: la corrida puede borrarse después
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+
+
 class CorridaRuta(Base):
     __tablename__ = "corrida_rutas"
     id: Mapped[int] = mapped_column(primary_key=True)

@@ -223,12 +223,25 @@ describe('Simulador', () => {
     escribir(el.querySelector('[name=velocidad_kmh]')!, '');
     escribir(el.querySelector('[name=tiempo_max_min]')!, '45');
     boton(el, 'Ejecutar simulación').click();
-    const r = http.expectOne('/api/simulador/ejecutar');
+    const r = http.expectOne('/api/simulador/trabajos');
     expect(r.request.body).toEqual({ tiempo_max_min: 45 });
     r.flush({ error: { codigo: 'VALIDACION', mensaje: 'Datos inválidos.', detalle: [{ campo: 'tiempo_max_min', mensaje: 'Máximo 300.' }, { campo: 'otro', mensaje: 'x' }] } },
       { status: 422, statusText: 'x' });
     await estable(f);
     expect(el.querySelector('#e-t')?.textContent).toContain('Máximo 300.');
     expect(el.querySelector('[role=alert]')?.textContent).toContain('otro: x');
+  });
+
+  it('muestra el error del trabajo y deja volver a ejecutar', async () => {
+    const http = configurar();
+    const f = TestBed.createComponent(Simulador);
+    await estable(f);
+    const el = f.nativeElement as HTMLElement;
+    boton(el, 'Ejecutar simulación').click();
+    http.expectOne('/api/simulador/trabajos').flush({ id: 5, estado: 'pendiente' });
+    http.expectOne('/api/simulador/trabajos/5').flush({ id: 5, estado: 'error', corrida_id: null, error: 'No hay tipos de bus activos.' });
+    await estable(f);
+    expect(el.querySelector('[role=alert]')?.textContent).toContain('No hay tipos de bus activos.');
+    expect((boton(el, 'Ejecutar simulación') as HTMLButtonElement).disabled).toBe(false);
   });
 });

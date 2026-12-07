@@ -92,7 +92,8 @@ un reporte de reconciliación.
   por defecto: el primer admin se crea con `scripts/crear_admin.py`.
   `app/services/importar.py` carga fincas, paraderos, personas y tipos de bus
   desde el ETL (idempotente) y `app/services/simulacion.py` corre el simulador
-  sobre la base y guarda la corrida.
+  sobre la base y guarda la corrida; la pantalla la pide como trabajo en segundo plano
+  (`app/services/trabajos.py`, `POST /api/simulador/trabajos`) y consulta su estado.
 - **Límites de los datos (leer antes de citar un ahorro):**
   1. **Cobertura:** el ETL solo carga 473 de 1.258 filas del maestro (415 de
      1.160 personas, 35,8 %). Las 785 restantes (sectores LAURELES 545 y
@@ -158,6 +159,8 @@ manual/              Manuales para personas (skill estilo-documentacion)
 .\venv\Scripts\python.exe scripts\crear_admin.py <usuario>
 cd frontend; npm install; npm run build; cd ..
 .\venv\Scripts\python.exe scripts\iniciar_app.py
+# Atajo de uso diario: iniciar.bat (raíz) reconstruye el frontend, inicia con recarga del
+# backend (--recargar) y abre el navegador (--abrir)
 # Desarrollo del frontend con recarga (proxy de /api al backend): cd frontend; npm start
 
 # Mapa de rutas y fincas del KML (orden de aparición en el Excel) -> data/mapa_rutas_excel.html:

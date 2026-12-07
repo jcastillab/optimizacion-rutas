@@ -44,6 +44,17 @@ class SinServicioOut(BaseModel):
     finca_nombre: str | None = None
 
 
+class TrabajoOut(BaseModel):
+    id: int
+    estado: str
+    parametros: dict
+    creado: FechaUTC
+    iniciado: FechaUTC | None
+    terminado: FechaUTC | None
+    corrida_id: int | None
+    error: str | None
+
+
 class CorridaResumenOut(BaseModel):
     id: int
     creada: FechaUTC

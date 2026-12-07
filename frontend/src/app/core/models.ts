@@ -2,7 +2,7 @@ export type Rol = 'admin' | 'lector';
 export interface Usuario { id: number; usuario: string; nombre: string; rol: Rol; activo: boolean; }
 export interface Pagina<T> { items: T[]; total: number; pagina: number; por_pagina: number; }
 export interface ErrorDetalle { campo: string; mensaje: string; }
-export interface Parada { id: number; nombre: string; lat: number; lon: number; }
+export interface Parada { id: number; nombre: string | null; lat: number | null; lon: number | null; }
 export interface Resumen {
   rutas: number; buses: number; personas: number; costo_total: number;
   costo_red_actual: number | null; diferencia_pct: number | null; personas_sin_servicio: number; personas_sin_paradero?: number;
@@ -25,6 +25,12 @@ export interface Corrida {
   id: number; creada: string; usuario: string;
   parametros: { velocidad_kmh: number; tiempo_max_min: number };
   resumen: Resumen; rutas?: RutaSimulada[]; sin_servicio?: SinServicio[];
+}
+export interface Trabajo {
+  id: number; estado: 'pendiente' | 'ejecutando' | 'terminado' | 'error';
+  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null };
+  creado: string; iniciado: string | null; terminado: string | null;
+  corrida_id: number | null; error: string | null;
 }
 export interface Evento {
   id: number; fecha: string; usuario: string | null; accion: string; entidad: string | null;
