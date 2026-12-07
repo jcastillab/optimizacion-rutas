@@ -12,6 +12,9 @@ camino abierto (sin destino fijo) con una búsqueda local de varios inicios:
 
 Con distancias de calles (no euclídeas) 2-opt solo se queda corto: Or-opt y los
 varios inicios bajaron el gap contra el óptimo exacto (ver docs/BITACORA.md).
+El criterio es la métrica del optimizador (``Metrica.d``: minutos de viaje
+expresados en km equivalentes), no los km: el tiempo de viaje es lo que limita
+la ruta y lo que vive el pasajero. En línea recta ambos criterios coinciden.
 Distancias según ``distancia.py`` (carretera o línea recta, según el modo activo).
 Es una estimación.
 """
@@ -22,7 +25,7 @@ import itertools
 from collections.abc import Sequence
 
 from app.core.config import settings
-from app.services.distancia import Coord, haversine_km, matriz_km
+from app.services.distancia import Coord, haversine_km, matriz_d, metrica
 
 _EPSILON = 1e-9
 _MAX_TRAMO_OR_OPT = 3
@@ -39,7 +42,49 @@ def ordenar_paradas(coords: Sequence[Coord]) -> list[int]:
         sum(lon for _, lon in coords) / n,
     )
     lejanias = sorted(range(n), key=lambda i: (-haversine_km(coords[i], centroide), i))
-    return ordenar_por_matriz(matriz_km(coords), lejanias)
+    return ordenar_por_matriz(matriz_d(coords), lejanias)
+
+
+def orden_hacia_destino(coords: Sequence[Coord], destino: Coord) -> list[int]:
+    """Orden exacto de las paradas de una ruta que termina en ``destino`` (inicio libre, fin fijo).
+
+    Held-Karp con el destino como último nodo: minimiza Σ d(tramos entre paradas) + d(última parada, destino)
+    en la métrica del optimizador. Exacto solo hasta ``settings.max_paradas_secuencia_exacta`` paradas.
+    """
+    n = len(coords)
+    if n > settings.max_paradas_secuencia_exacta:
+        raise ValueError(f"{n} paradas supera el máximo para la secuencia exacta "
+                         f"({settings.max_paradas_secuencia_exacta})")
+    if n <= 1:
+        return list(range(n))
+    m = metrica()
+    m.precargar([*coords, destino])
+    dist = matriz_d(list(coords))
+    fin = [m.d(c, destino) for c in coords]
+    INF = float("inf")
+    costo = [[INF] * n for _ in range(1 << n)]
+    previo = [[-1] * n for _ in range(1 << n)]
+    for j in range(n):
+        costo[1 << j][j] = 0.0
+    for mascara in range(1, 1 << n):
+        for j in range(n):
+            c = costo[mascara][j]
+            if c == INF:
+                continue
+            for k in range(n):
+                if mascara & (1 << k):
+                    continue
+                nueva = mascara | (1 << k)
+                if c + dist[j][k] < costo[nueva][k] - _EPSILON:
+                    costo[nueva][k] = c + dist[j][k]
+                    previo[nueva][k] = j
+    completa = (1 << n) - 1
+    j = min(range(n), key=lambda i: (costo[completa][i] + fin[i], i))
+    orden, mascara = [], completa
+    while j != -1:
+        orden.append(j)
+        j, mascara = previo[mascara][j], mascara & ~(1 << j)
+    return orden[::-1]
 
 
 def ordenar_por_matriz(dist: list[list[float]], inicios: Sequence[int] | None = None) -> list[int]:

@@ -22,6 +22,48 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-017 · 2026-12-07 · Revisión del simulador y del orden: minutos, orden exacto por ruta y variante con tiempo de viaje
+- **Tipo:** mejora + corrección
+- **Requerimiento / tarea:** revisión a detalle del modelo (criterio del orden, Clarke-Wright, costo sin distancia, validación de heurísticas contra MILP y del óptimo de 12 paradas). Pedido por el usuario en cinco puntos.
+- **Qué se hizo:**
+  1. **Orden de paradas en minutos** (`orden_paradas.py`, `distancia.py`): la heurística y el óptimo exacto (`baseline_orden.py`) minimizan `Metrica.d` (minutos), no km. Razón: el límite de la ruta y el tiempo del pasajero son minutos. `evaluar_orden` mide gap y mejora en minutos y reporta km reales.
+  2. **Orden exacto por ruta en el simulador** (`simulador_rutas._secuenciar`, `optimizador_milp.py`): Clarke-Wright, voraz y MILP devuelven cada ruta con el orden Held-Karp hacia la finca (`orden_hacia_destino`, hasta `max_paradas_secuencia_exacta` = 12). Antes salía en el orden de concatenación. La factibilidad durante la construcción sigue con ese orden, que es una cota superior: no se rompe nada, pero puede rechazar fusiones que con el orden exacto cabrían.
+  3. **Variante con tiempo de viaje** (`simulador_rutas._Evaluador`, `costo_objetivo`): costo = buses + `costo_minuto_persona` × minutos-persona (cada pasajero, desde su paradero hasta la finca). Config `costo_minuto_persona` = 0 por defecto: el modelo original queda idéntico. Se usa en Clarke-Wright, en la selección de `construir_rutas_mejor` y en las columnas del MILP. El voraz construye por cercanía y no optimiza costo, así que solo participa en la comparación final.
+  4. **`comparar_metodos.py`**: la columna `km` era km equivalentes en modo carretera; ahora son km reales y `minutos_max` son minutos reales.
+  5. **Nuevo `scripts/barrer_costo_minuto.py`**: barrido de λ para elegir el valor.
+- **Por qué:**
+  - Minutos y no km: con `d` como criterio, el gap en minutos de las 14 rutas con óptimo exacto baja de medio 0,64 % (máx. 3,72 %) a 0 %. El costo en km sube solo 0,8 km en LABORAL (480,3 → 481,1) y 0,7 km en FESTIVO.
+  - Orden exacto: Clarke-Wright dejaba rutas con orden mejorable. Ejemplo: la ruta de finca 86 con paraderos 241, 415, 459, 462, 438 pasa de 57,3 a 44,0 min solo reordenando. Partición y costo de buses no cambian. En la instancia de referencia de 40 paraderos el km baja de 286,6 a 267,4 (−6,7 %).
+  - Variante λ: alternativa al costo de buses que mide el tiempo del pasajero. Alternativas descartadas: penalizar km totales (no representa el tiempo del pasajero) y restringir el tiempo por pasajero (cambia la regla de factibilidad, decisión que no tomó el usuario).
+- **Archivos tocados:** `app/services/{distancia,orden_paradas,baseline_orden,simulador_rutas,optimizador_milp}.py`, `app/core/config.py` (`max_paradas_secuencia_exacta`, `costo_minuto_persona`), `scripts/{comparar_metodos,barrer_costo_minuto}.py`, `tests/{test_orden_paradas,test_simulador_rutas}.py`, `AGENTS.md` (reglas 1-2, simulador, referencia de verificación), `data/simulador/{mejor_propuesta,rutas_simuladas}.csv` (regenerados; `mejor_propuesta_dedup.csv` quedó sin regenerar).
+- **Impacto:** sin cambio de esquema ni de API (no hay migración). El simulador web muestra rutas con orden exacto y km reales; los totales de costo no cambian con λ = 0. `costo_minuto_persona` no se expone en la API.
+- **Verificación:**
+  - `pytest`: 387 pruebas verdes (incluye orden exacto contra fuerza bruta, la fórmula de minutos-persona, referencias de Clarke-Wright reescritas: misma partición y costo, km ≤ antiguo).
+  - `ruff`: limpio.
+  - `evaluar_baseline.py`: 14/14 rutas en el óptimo, gap 0 % (en minutos).
+  - `comparar_metodos.py` (60 s): voraz sin tope 7.197.000 (17 buses); voraz con tope 6.361.000; Clarke-Wright 6.613.000; MILP 6.298.000 con gap de HiGHS 3,8 % (no probado óptimo). Con 300 s: misma solución, gap 3,3 %.
+  - Cota del óptimo para rutas de 13 a 44 paradas (MTZ con HiGHS, 60 s, 14 variantes únicas): solo la de 14 paradas se prueba óptima (gap 0 %). En las demás la cota inferior es débil y el gap de la heurística queda **acotado por arriba**, no medido: entre 4,8 % (43 paradas), 27 % (42 paradas) y 27,8 % (19-20 paradas). Además, en las rutas de 42 paradas el MTZ no halla una solución mejor que la heurística en 60 s.
+  - Barrido λ (`barrer_costo_minuto.py`): ver tabla en esta entrada.
+- **Barrido λ (COP por minuto-persona), totales de los 3 buses de la red actual:**
+
+  | λ | CW buses | CW min-persona | voraz buses | voraz min-persona | mejor objetivo |
+  |---|---|---|---|---|---|
+  | 0 | 6.613.000 | 12.338 | 6.361.000 | 10.267 | voraz 6.361.000 |
+  | 25 | 6.126.000 | 9.932 | 6.361.000 | 10.267 | CW 6.374.302 |
+  | 100 | 6.424.000 | 9.816 | 6.361.000 | 10.267 | voraz 7.387.652 |
+  | 400 | 6.298.000 | 9.620 | 6.361.000 | 10.267 | CW 10.146.160 |
+
+  Lectura: el costo de buses domina; los minutos-persona solo bajan 2 % (9.816 → 9.620) aunque λ pase de 100 a 400. Con λ = 25 la solución de Clarke-Wright cuesta menos en buses **y** en minutos que cualquier resultado con λ = 0. La ruta más larga en todas las corridas: 58,5 min (límite 60).
+- **Horas:** estimadas no registradas · reales no registradas.
+- **Pendientes / riesgos:**
+  1. Factibilidad de Clarke-Wright con el orden exacto dentro de la construcción (hoy es cota superior: puede perder fusiones). Medir cuántas se ganan antes de implementarlo.
+  2. El MILP no prueba optimalidad con 300 s en la finca 86 (72 paraderos): el "óptimo" es sobre el banco y no está probado. Cota inferior ≈ 6,09 M con el gap de HiGHS.
+  3. La cota MTZ para 13–44 paraderos es débil; certificar el gap exige un método más fuerte (o más tiempo).
+  4. λ es una decisión de negocio (valor de un minuto de trabajador): sin dato, el valor por defecto es 0. No se expone en la API.
+  5. Cambio de criterio del orden: en carretera los km de cada ruta pueden subir levemente (+0,8 km en LABORAL) a cambio de minutos.
+  6. Pendiente de verificación: el MILP con λ > 0 no se barrió.
+- **Commit:** pendiente.
+
 ### BIT-016 · 2026-12-07 · Escenarios de personal alto y bajo (2.3)
 - **Tipo:** mejora
 - **Requerimiento / tarea:** 2.3 del plan (`docs/PLAN_ESCENARIOS_PARADEROS_JORNADAS.md`) y C8 (línea base escalada).

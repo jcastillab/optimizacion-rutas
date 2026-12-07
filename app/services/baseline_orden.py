@@ -20,7 +20,7 @@ import pandas as pd
 
 from app.core.config import settings
 from app.etl.build_tables import variantes_con_mismas_paradas
-from app.services.distancia import Coord, distancia_total_km, matriz_km
+from app.services.distancia import Coord, distancia_total_km, matriz_d, total_d
 from app.services.orden_paradas import ordenar_paradas
 from app.services.recorrido import calcular_recorrido
 
@@ -49,7 +49,7 @@ def orden_optimo_exacto(coords: Sequence[Coord], max_n: int | None = None) -> li
     if n <= 2:
         return list(range(n))
 
-    dist = matriz_km(coords)
+    dist = matriz_d(coords)  # misma métrica que el orden heurístico (minutos equivalentes)
     # costo[mascara][j]: camino más corto que visita `mascara` y termina en j.
     costo = [[math.inf] * n for _ in range(1 << n)]
     previo = [[-1] * n for _ in range(1 << n)]
@@ -85,25 +85,22 @@ def gap_pct(heuristica_km: float, optimo_km: float) -> float:
     return (heuristica_km - optimo_km) / optimo_km * 100
 
 
-def evaluar_orden(
-    coords: Sequence[Coord],
-    max_n: int | None = None,
-    distancia_heuristica_km: float | None = None,
-) -> EvaluacionOrden:
-    """``distancia_heuristica_km`` evita recalcular la heurística si ya se tiene."""
+def evaluar_orden(coords: Sequence[Coord], max_n: int | None = None) -> EvaluacionOrden:
+    """Gap y mejora se miden en la métrica del optimizador (``total_d``: minutos equivalentes), que es la
+    que la heurística minimiza. Las distancias reportadas son km reales del orden de cada caso."""
     max_n = settings.max_paradas_optimo_exacto if max_n is None else max_n
-    original = distancia_total_km(list(coords))
-    heuristica = (
-        distancia_total_km([coords[i] for i in ordenar_paradas(coords)])
-        if distancia_heuristica_km is None
-        else distancia_heuristica_km
-    )
-    optima = gap = None
+    original = list(coords)
+    heuristica = [coords[i] for i in ordenar_paradas(coords)]
+    original_d, heuristica_d = total_d(original), total_d(heuristica)
+    optima_km = gap = None
     if len(coords) <= max_n:
-        optima = distancia_total_km([coords[i] for i in orden_optimo_exacto(coords, max_n)])
-        gap = gap_pct(heuristica, optima)
-    mejora = (original - heuristica) / original * 100 if original else 0.0
-    return EvaluacionOrden(len(coords), original, heuristica, optima, gap, mejora)
+        optimo = [coords[i] for i in orden_optimo_exacto(coords, max_n)]
+        optimo_d = total_d(optimo)
+        optima_km = distancia_total_km(optimo)
+        gap = gap_pct(heuristica_d, optimo_d)
+    mejora = (original_d - heuristica_d) / original_d * 100 if original_d else 0.0
+    return EvaluacionOrden(len(coords), distancia_total_km(original), distancia_total_km(heuristica),
+                           optima_km, gap, mejora)
 
 
 def evaluar_variantes(
@@ -128,7 +125,7 @@ def evaluar_variantes(
         validas = {p.parada_id for p in rec.paradas}
         originales = sub[sub["parada_id"].isin(validas)]
         coords = list(zip(originales["lat"], originales["lon"]))
-        evaluacion = evaluar_orden(coords, max_n, distancia_heuristica_km=rec.distancia_km)
+        evaluacion = evaluar_orden(coords, max_n)
         filas.append(
             {
                 "ruta_variante_id": variante,

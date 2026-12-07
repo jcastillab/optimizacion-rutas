@@ -9,14 +9,15 @@ un reporte de reconciliación.
 
 1. **El orden de visita de las paradas de una ruta existente es una
    heurística TSP de camino abierto, no LP.**
-   Vecino más cercano desde varios inicios + 2-opt y Or-opt, sobre la distancia
-   activa (calles o línea recta, `app/services/orden_paradas.py`). Cualquier cambio al algoritmo se mide
+   Vecino más cercano desde varios inicios + 2-opt y Or-opt, sobre los **minutos de viaje**
+   (métrica `d` del optimizador; calles o línea recta, `app/services/orden_paradas.py`). Cualquier cambio al algoritmo se mide
    contra el baseline (regla 2). Es independiente del simulador de rutas
    nuevas, que sí tiene una variante MILP opcional (`optimizador_milp.py`,
    `highspy`/HiGHS directo; `pulp` ya no está) y su heurística por defecto.
 2. **Baseline obligatorio para tocar el orden de paradas**: orden original del
-   archivo fuente y óptimo exacto en rutas chicas; métrica `distancia_km` y
-   gap % contra el óptimo (skill `protocolo-matematico`, sección
+   archivo fuente y óptimo exacto en rutas chicas; gap % contra el óptimo en la
+   misma métrica que optimiza la heurística (minutos, `total_d`); los km reales
+   (`distancia_km`) se reportan aparte (skill `protocolo-matematico`, sección
    optimización combinatoria).
 3. **La distancia se calcula solo en `app/services/distancia.py`.** Dos modos
    (`modo_distancia` en config): `carretera` (por defecto; calles reales con el
@@ -80,10 +81,16 @@ un reporte de reconciliación.
   voraz con tope de capacidad (el tope cambia mucho el costo: evita buses con
   asientos vacíos). `metodo="milp"` (`optimizador_milp.py`, partición de
   conjuntos sobre un banco de rutas con HiGHS) tarda minutos y es óptimo solo
-  sobre el banco: úsalo desde `scripts/comparar_metodos.py`, no desde la web.
+  sobre el banco (y en la corrida de 2026-12-07 ni siquiera llegó a probarlo:
+  gap 3,3 % a 300 s): úsalo desde `scripts/comparar_metodos.py`, no desde la web.
   Cada ruta debe caber en `velocidad_bus_kmh` × `tiempo_max_viaje_min` incluido
-  el tramo final (haversine, línea recta). Elige bus y cantidad por costo mínimo. Costo de bus =
-  mediana REGULAR por tipo. Paraderos a más de 25 km de la finca salen como sin
+  el tramo final, medido en minutos de viaje (métrica `d`; en línea recta, km).
+  Cada ruta sale con su orden exacto hacia la finca (Held-Karp, hasta 12
+  paraderos; las construcciones usan el orden de concatenación como cota superior
+  para decidir factibilidad). Elige bus y cantidad por costo mínimo. Costo de bus =
+  mediana REGULAR por tipo. Variante opcional `costo_minuto_persona` (config, 0 por
+  defecto): suma COP por minuto-persona de viaje desde cada paradero hasta la finca.
+  Paraderos a más de 25 km de la finca salen como sin
   servicio. Los sectores de YARUMO se asociaron a sus puntos del KML por nombre:
   confirmar.
 - **Escenarios** (`app/services/escenarios.py`, `/api/escenarios`): factor global y por finca que escala la
@@ -186,8 +193,10 @@ cd frontend; npm install; npm run build; cd ..
    y `data/mapa_rutas.html` abre con todas las rutas.
 3. Si tocaste el orden de paradas: corre `scripts\evaluar_baseline.py` antes y
    después y reporta el gap medio/máximo y las rutas en el óptimo. Referencia
-   2026-12-07 con Or-opt y varios inicios: 14/14 rutas en el óptimo, gap 0 %, en línea
-   recta (`TRANSPORTE_MODO_DISTANCIA=haversine`) y por carretera. Antes (solo 2-opt):
+   2026-12-07 con Or-opt y varios inicios y criterio de minutos: 14/14 rutas en el
+   óptimo, gap 0 %, en línea recta (`TRANSPORTE_MODO_DISTANCIA=haversine`) y por carretera.
+   Con el criterio anterior (km), esas mismas 14 rutas medidas en minutos daban gap medio
+   0,64 % y máximo 3,72 %. Antes (solo 2-opt):
    recta 12/14, medio 0,38 %, máximo 4,38 %; carretera 12/14, medio 1,08 %, máximo
    14,47 %. El óptimo exacto solo existe hasta 12 paradas; las rutas de 13 a 44 no se
    pueden verificar así (ver BIT-015).

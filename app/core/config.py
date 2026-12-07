@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     max_paradas_optimo_exacto: int = 12
     # Orden de paradas (app/services/orden_paradas.py): inicios probados (los más alejados del centroide).
     orden_inicios_max: int = 8
+    # Secuencia exacta de paradas de una ruta que termina en la finca (orden_hacia_destino): Held-Karp, O(n²·2ⁿ).
+    max_paradas_secuencia_exacta: int = 12
 
     # Gap (%) por debajo del cual se cuenta que la heurística llegó al óptimo
     # (absorbe el ruido de punto flotante al sumar tramos en otro orden).
@@ -91,6 +93,9 @@ class Settings(BaseSettings):
     # persona puede pasar en el bus (confirmados por el usuario).
     velocidad_bus_kmh: float = 25.0
     tiempo_max_viaje_min: float = 60.0
+    # Variante con tiempo de viaje en el costo (simulador_rutas._Evaluador): COP por minuto-persona, es decir,
+    # cada pasajero cuenta los minutos desde su paradero hasta la finca. 0 = solo costo de buses (modelo original).
+    costo_minuto_persona: float = 0.0
 
     # Fincas de destino: nombre en fincas.csv (Nivel2) -> clave del punto en el KML.
     # Los sectores se asociaron por nombre; confirmar antes de costear.

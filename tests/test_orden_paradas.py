@@ -1,4 +1,6 @@
-from app.services.distancia import distancia_total_km
+import pytest
+
+from app.services.distancia import distancia_total_km, total_d
 from app.services.orden_paradas import ordenar_paradas
 
 
@@ -139,4 +141,40 @@ def test_ordenar_paradas_devuelve_el_mejor_de_los_inicios_probados():
     coords = [(4.7 + i * 0.013 % 0.05, -74.2 - (i * 7 % 11) * 0.011) for i in range(14)]
     o = op.ordenar_paradas(coords)
     assert sorted(o) == list(range(14))
-    assert distancia_total_km([coords[i] for i in o]) <= distancia_total_km([coords[i] for i in _viejo(op.matriz_km(coords))]) + 1e-9
+    assert total_d([coords[i] for i in o]) <= total_d([coords[i] for i in _viejo(op.matriz_d(coords))]) + 1e-9
+
+
+def test_el_orden_minimiza_la_metrica_del_optimizador_no_los_km(monkeypatch):
+    # Criterio: minutos equivalentes (Metrica.d). Con una matriz donde el camino corto en "d" no es el
+    # corto en km, el orden debe seguir a "d".
+    coords = [(4.80, -74.30), (4.81, -74.31), (4.82, -74.32), (4.83, -74.33)]
+    d = [[0, 1, 9, 9], [1, 0, 1, 9], [9, 1, 0, 1], [9, 9, 1, 0]]
+    monkeypatch.setattr(op, "matriz_d", lambda c: d)
+    orden = op.ordenar_paradas(coords)
+    assert _largo(orden, d) == 3  # 0-1-2-3 (o su inverso): camino de costo 3 en d
+
+
+# --- Orden exacto de una ruta que termina en la finca (orden_hacia_destino) ---------------------
+
+@pytest.mark.parametrize("semilla", [1, 2, 3, 4])
+def test_orden_hacia_destino_es_el_optimo_por_fuerza_bruta(semilla):
+    import random
+
+    r = random.Random(semilla)
+    coords = [(4.7 + r.uniform(-.05, .05), -74.2 + r.uniform(-.05, .05)) for _ in range(6)]
+    destino = (4.7, -74.2)
+    o = op.orden_hacia_destino(coords, destino)
+    assert sorted(o) == list(range(6))
+
+    def largo(orden):
+        pts = [coords[i] for i in orden] + [destino]
+        return total_d(pts)
+
+    mejor = min(largo(p) for p in itertools.permutations(range(6)))
+    assert largo(o) == pytest.approx(mejor, abs=1e-9)
+
+
+def test_orden_hacia_destino_rechaza_mas_paradas_que_el_maximo():
+    coords = [(4.7 + i * 0.001, -74.2) for i in range(settings.max_paradas_secuencia_exacta + 1)]
+    with pytest.raises(ValueError):
+        op.orden_hacia_destino(coords, (4.7, -74.3))

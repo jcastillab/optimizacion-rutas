@@ -22,7 +22,9 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from app.core.config import settings
 from app.services.distancia import metrica
+from app.services.orden_paradas import orden_hacia_destino
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,70 @@ class Bus:
     tipo: str
     capacidad: int
     costo: float
+
+
+class _Evaluador:
+    """Costo de una ruta para una finca: buses + ``lam`` × minutos-persona de viaje.
+
+    Con ``lam = 0`` es el costo de buses del modelo original. Con ``lam > 0`` cada pasajero cuenta los
+    minutos desde su paradero hasta la finca, así que el orden importa: se usa el orden exacto
+    (``orden_hacia_destino``), memorizado por conjunto de paraderos (el óptimo depende solo del conjunto).
+    """
+
+    def __init__(self, coords, destino, m, carga, buses, lam):
+        self.coords, self.destino, self.m, self.carga, self.buses, self.lam = coords, destino, m, carga, buses, lam
+        self._seq: dict[frozenset, tuple] = {}
+
+    def secuencia(self, ruta):
+        ruta = tuple(ruta)
+        if len(ruta) > settings.max_paradas_secuencia_exacta:
+            return ruta
+        clave = frozenset(ruta)
+        if clave not in self._seq:
+            idx = orden_hacia_destino([self.coords[p] for p in ruta], self.destino)
+            self._seq[clave] = tuple(ruta[i] for i in idx)
+        return self._seq[clave]
+
+    def minutos_persona(self, ruta):
+        seq = self.secuencia(ruta)
+        pts = [self.coords[p] for p in seq] + [self.destino]
+        tramos = [self.m.min(pts[k], pts[k + 1]) for k in range(len(seq))]
+        total, hasta_fin = 0.0, 0.0
+        for k in reversed(range(len(seq))):  # minutos que le quedan a quien sube en la parada k
+            hasta_fin += tramos[k]
+            total += self.carga[seq[k]] * hasta_fin
+        return total
+
+    def costo(self, ruta):
+        bus = elegir_bus(sum(self.carga[p] for p in ruta), self.buses)[2]
+        return bus + self.lam * self.minutos_persona(ruta) if self.lam else bus
+
+
+def costo_objetivo(rutas, dem, destino, velocidad_kmh, buses) -> float:
+    """Costo total (buses + minutos-persona × ``costo_minuto_persona``) de una solución para una finca."""
+    m = metrica(velocidad_kmh)
+    coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+    m.precargar([*coords.values(), destino])
+    ev = _Evaluador(coords, destino, m, dict(zip(dem["parada_id"], dem["personas"])), buses,
+                    settings.costo_minuto_persona)
+    return sum(ev.costo(r) for r, _ in rutas)
+
+
+def _secuenciar(rutas, coords, destino, m):
+    """``[(ruta, longitud)]`` con cada ruta en su orden exacto hacia la finca (``orden_hacia_destino``).
+
+    Las construcciones deciden factibilidad con el orden de concatenación, que es una cota superior del
+    recorrido: si cabe con ese orden, cabe con el exacto. Rutas con más paraderos que
+    ``max_paradas_secuencia_exacta`` conservan su orden. La longitud es la de la métrica del optimizador.
+    """
+    salida = []
+    for ruta in rutas:
+        ruta = list(ruta)
+        if len(ruta) <= settings.max_paradas_secuencia_exacta:
+            ruta = [ruta[i] for i in orden_hacia_destino([coords[p] for p in ruta], destino)]
+        pts = [coords[p] for p in ruta] + [destino]
+        salida.append((ruta, sum(m.d(pts[k], pts[k + 1]) for k in range(len(pts) - 1))))
+    return salida
 
 
 def catalogo_buses(tarifas: pd.DataFrame) -> list[Bus]:
@@ -94,17 +160,19 @@ def construir_rutas(
             memo_km[clave] = tramos + m.d(coords[ruta[-1]], destino)
         return memo_km[clave]
 
+    ev = _Evaluador(coords, destino, m, carga, buses, settings.costo_minuto_persona)
+
     def costo_de(ruta: list[int]) -> float:
         clave = tuple(ruta)
         if clave not in memo_costo:
-            memo_costo[clave] = elegir_bus(sum(carga[p] for p in ruta), buses)[2]
+            memo_costo[clave] = ev.costo(ruta)
         return memo_costo[clave]
 
     rutas = {p: [p] for p in coords if p not in sin_servicio}
     # Cada paso baja el costo total de forma estricta: el ciclo termina.
     while _fusionar_mejor(rutas, km_de, costo_de, max_km) or _reubicar(rutas, km_de, costo_de, max_km):
         pass
-    return [(ruta, km_de(ruta)) for ruta in rutas.values()], sin_servicio
+    return _secuenciar(rutas.values(), coords, destino, m), sin_servicio
 
 
 def construir_rutas_voraz(
@@ -147,18 +215,17 @@ def construir_rutas_voraz(
             ruta.append(nuevo)
             total += carga[nuevo]
             libres.discard(nuevo)
-        rutas.append((ruta, km(ruta)))
-    return rutas, sin
+        rutas.append(ruta)
+    return _secuenciar(rutas, c, destino, m), sin
 
 
 def construir_rutas_mejor(dem, destino, velocidad_kmh, tiempo_max_min, buses):
     """Corre Clarke-Wright+reubicación y el voraz con tope; deja la de menor costo
     total (empate: menos rutas)."""
-    carga = dict(zip(dem["parada_id"], dem["personas"]))
     candidatas = [f(dem, destino, velocidad_kmh, tiempo_max_min, buses)
                   for f in (construir_rutas, construir_rutas_voraz)]
     return min(candidatas, key=lambda rs: (
-        sum(elegir_bus(sum(carga[p] for p in r), buses)[2] for r, _ in rs[0]), len(rs[0])))
+        costo_objetivo(rs[0], dem, destino, velocidad_kmh, buses), len(rs[0])))
 
 
 def _fusionar_mejor(rutas, km_de, costo_de, max_km) -> bool:

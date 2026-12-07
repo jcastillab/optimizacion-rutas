@@ -127,6 +127,25 @@ def matriz_km(coords: Sequence[Coord]) -> list[list[float]]:
     return out
 
 
+def matriz_d(coords: Sequence[Coord]) -> list[list[float]]:
+    """Matriz simétrica de la métrica del optimizador (``Metrica.d``): km equivalentes, o sea minutos."""
+    m = metrica()
+    m.precargar(coords)
+    n = len(coords)
+    out = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            out[i][j] = out[j][i] = m.d(coords[i], coords[j])
+    return out
+
+
+def total_d(coords: Sequence[Coord]) -> float:
+    """Suma de los tramos consecutivos en la métrica del optimizador (km equivalentes)."""
+    m = metrica()
+    m.precargar(coords)
+    return sum(m.d(a, b) for a, b in itertools.pairwise(coords))
+
+
 def matriz_haversine_km(coords: Sequence[Coord]) -> list[list[float]]:
     n = len(coords)
     m = [[0.0] * n for _ in range(n)]

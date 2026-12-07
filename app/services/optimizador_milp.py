@@ -21,7 +21,12 @@ import pandas as pd
 
 from app.core.config import settings
 from app.services.distancia import metrica
-from app.services.simulador_rutas import Bus, construir_rutas, elegir_bus
+from app.services.simulador_rutas import (
+    Bus,
+    _Evaluador,
+    _secuenciar,
+    construir_rutas,
+)
 
 
 def _banco_candidatas(dem, destino, velocidad_kmh, tiempo_max_min, buses, semillas,
@@ -176,10 +181,11 @@ def construir_rutas_milp(
                               vecinos=vecinos, rutas_extra=rutas_extra)
     # Orden estable: la salida del solver no depende del orden de inserción.
     items = sorted(banco.items(), key=lambda kv: sorted(kv[0]))
-    columnas = [(c, elegir_bus(sum(carga[p] for p in c), buses)[2]) for c, _ in items]
+    ev = _Evaluador(coords, destino, m, carga, buses, settings.costo_minuto_persona)
+    columnas = [(c, ev.costo(c)) for c, _ in items]
 
     base = construir_rutas(dem, destino, velocidad_kmh, tiempo_max_min, buses)[0]
     pos = {c: i for i, (c, _) in enumerate(items)}
     inicial = {pos[frozenset(r)] for r, _ in base}
     elegidas = _resolver(columnas, cubrir, tiempo_limite_s, inicial, diagnostico=diagnostico)
-    return [(list(items[i][1][1]), items[i][1][0]) for i in elegidas], sin_servicio
+    return _secuenciar([list(items[i][1][1]) for i in elegidas], coords, destino, m), sin_servicio

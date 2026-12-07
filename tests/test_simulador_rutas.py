@@ -218,18 +218,82 @@ def _instancia_cw(semilla, n):
          for i in range(1, n + 1)], columns=["parada_id", "personas", "lat", "lon"])
 
 
+def _optimo_fijo(ruta, dem, destino):
+    """Fuerza bruta: km del mejor orden de ``ruta`` que termina en la finca (solo para rutas chicas)."""
+    import itertools as it
+
+    from app.services.distancia import haversine_km
+
+    coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
+    def largo(orden):
+        pts = [coords[p] for p in orden] + [destino]
+        return sum(haversine_km(pts[k], pts[k + 1]) for k in range(len(pts) - 1))
+    return min(largo(o) for o in it.permutations(ruta))
+
+
 @pytest.mark.parametrize("semilla", [1, 2, 3])
-def test_clarke_wright_n15_da_exactamente_las_rutas_de_referencia(semilla):
-    rutas, sin = construir_rutas(_instancia_cw(semilla, 15), _FINCA_CW, 25.0, 60.0, _BUSES_CW)
+def test_clarke_wright_n15_mismas_rutas_y_cada_orden_es_el_exacto(semilla):
+    # El orden de cada ruta es el exacto hacia la finca (las construcciones decidían factibilidad con el
+    # orden de concatenación, que es una cota superior). Partición y costo no cambian; el km sí puede bajar.
+    dem = _instancia_cw(semilla, 15)
+    rutas, sin = construir_rutas(dem, _FINCA_CW, 25.0, 60.0, _BUSES_CW)
     assert sin == []
-    assert [(r, round(km, 6)) for r, km in rutas] == _REFERENCIA_N15[semilla]
+    ref = _REFERENCIA_N15[semilla]
+    assert sorted(sorted(r) for r, _ in rutas) == sorted(sorted(r) for r, _ in ref)
+    km_ref = {tuple(sorted(r)): km for r, km in ref}
+    for r, km in rutas:
+        assert km <= km_ref[tuple(sorted(r))] + 1e-5  # la referencia está redondeada a 6 decimales
+        assert km == pytest.approx(_optimo_fijo(r, dem, _FINCA_CW), abs=1e-9)
 
 
-def test_clarke_wright_n40_conserva_costo_km_y_forma_de_referencia():
+def test_clarke_wright_n40_conserva_particion_y_costo_y_baja_el_km():
     dem = _instancia_cw(1, 40)
     rutas, _ = construir_rutas(dem, _FINCA_CW, 25.0, 60.0, _BUSES_CW)
     por = dict(zip(dem["parada_id"], dem["personas"]))
     assert len(rutas) == 16
     assert sum(elegir_bus(sum(por[p] for p in r), _BUSES_CW)[2] for r, _ in rutas) == 5435000.0
-    assert sum(km for _, km in rutas) == pytest.approx(286.61465, abs=1e-5)
+    # Antes (orden de concatenación): 286,61465 km. Con el orden exacto por ruta: 267,38629 km.
+    assert sum(km for _, km in rutas) == pytest.approx(267.3862872, abs=1e-6)
     assert sorted(len(r) for r, _ in rutas) == [2] * 11 + [3, 3, 4, 4, 4]
+
+
+# --- Variante con tiempo de viaje en el costo (costo_minuto_persona, simulador_rutas._Evaluador) ---
+
+def test_minutos_persona_cuentan_desde_cada_paradero_en_el_orden_exacto():
+    from app.services.distancia import haversine_km, metrica
+    from app.services.simulador_rutas import _Evaluador
+
+    # Finca al sur; parada 1 a ~1 km, parada 2 a ~2 km: el orden exacto es 2 -> 1 -> finca.
+    coords = {1: (4.709, -74.10), 2: (4.718, -74.10)}
+    destino = (4.70, -74.10)
+    m = metrica(25.0)
+    ev = _Evaluador(coords, destino, m, {1: 3, 2: 5}, _BUSES_CW, 0.0)
+    tramo_2_1 = haversine_km(coords[2], coords[1]) / 25 * 60
+    tramo_1_fin = haversine_km(coords[1], destino) / 25 * 60
+    assert ev.secuencia([1, 2]) == (2, 1)
+    assert ev.minutos_persona([1, 2]) == pytest.approx(5 * (tramo_2_1 + tramo_1_fin) + 3 * tramo_1_fin, rel=1e-9)
+
+
+def test_con_lambda_cero_el_costo_es_el_de_buses_y_con_lambda_suma_minutos_persona():
+    from app.services.distancia import metrica
+    from app.services.simulador_rutas import _Evaluador
+
+    coords = {1: (4.709, -74.10), 2: (4.718, -74.10)}
+    destino = (4.70, -74.10)
+    m = metrica(25.0)
+    carga = {1: 3, 2: 5}
+    bus = elegir_bus(8, _BUSES_CW)[2]
+    assert _Evaluador(coords, destino, m, carga, _BUSES_CW, 0.0).costo([1, 2]) == bus
+    ev = _Evaluador(coords, destino, m, carga, _BUSES_CW, 10.0)
+    assert ev.costo([1, 2]) == pytest.approx(bus + 10.0 * ev.minutos_persona([1, 2]), rel=1e-12)
+
+
+def test_costo_objetivo_con_lambda_cero_es_la_suma_de_buses(monkeypatch):
+    from app.services.simulador_rutas import costo_objetivo
+
+    dem = _instancia_cw(1, 15)
+    rutas, _ = construir_rutas(dem, _FINCA_CW, 25.0, 60.0, _BUSES_CW)
+    por = dict(zip(dem["parada_id"], dem["personas"]))
+    monkeypatch.setattr(settings, "costo_minuto_persona", 0.0)
+    esperado = sum(elegir_bus(sum(por[p] for p in r), _BUSES_CW)[2] for r, _ in rutas)
+    assert costo_objetivo(rutas, dem, _FINCA_CW, 25.0, _BUSES_CW) == pytest.approx(esperado)

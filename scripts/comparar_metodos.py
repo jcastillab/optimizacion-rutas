@@ -24,6 +24,7 @@ import pandas as pd
 from simular_rutas import destinos_desde_kml
 
 from app.core.config import settings
+from app.services.distancia import metrica
 from app.services.optimizador_milp import construir_rutas_milp
 from app.services.simulador_rutas import (
     Bus,
@@ -73,13 +74,15 @@ def evaluar(nombre, fn, doms, buses):
     filas, t0 = [], time.perf_counter()
     for cod, (d, destino) in doms.items():
         por = dict(zip(d["parada_id"], d["personas"]))
+        punto = {r.parada_id: (r.lat, r.lon) for r in d.itertuples()}
         rutas, sin = fn(d, destino)
-        for ruta, km in rutas:
+        for ruta, _ in rutas:
             p = sum(por[x] for x in ruta)
             bus, n, costo = elegir_bus(p, buses)
+            km, minutos = metrica(V).recorrido([punto[x] for x in ruta] + [destino])  # km y minutos reales
             filas.append({"metodo": nombre, "finca": cod, "parada_ids": " ".join(map(str, ruta)),
                           "paradas": len(ruta), "personas": p, "km": round(km, 2),
-                          "minutos_max": round(km / V * 60, 1), "tipo_bus": bus.tipo,
+                          "minutos_max": round(minutos, 1), "tipo_bus": bus.tipo,
                           "capacidad": bus.capacidad, "buses": n, "costo_total": costo})
         filas.append({"metodo": nombre, "finca": cod, "sin_servicio": sum(por[x] for x in sin)})
     seg = time.perf_counter() - t0
