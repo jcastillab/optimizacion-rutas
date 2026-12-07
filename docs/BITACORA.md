@@ -22,6 +22,35 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-005 · 2026-12-07 · Contrato y modelos del frontend alineados con el código (C7)
+- **Tipo:** docs
+- **Requerimiento / tarea:** C7 del plan.
+- **Qué se hizo:** se cotejó `docs/CONTRATO_API.md` con modelos, esquemas y servicios y se corrigió:
+  carpetas (`esquema.py` en vez de `semilla.py`, y `limitador.py`, `seguridad_http.py`, `crud.py`,
+  servicios nuevos); tablas `intentos_login` (clave, nivel, ultimo), `corrida_rutas` (snapshot de
+  paraderos y `finca_nombre`) y `corrida_sin_servicio` (snapshots); parámetros guardados por el import
+  (3 más); límites de `velocidad_kmh` y `tiempo_max_min`; ejemplo de respuesta con indicadores,
+  `finca_nombre` y `sin_servicio` completos; `costo_red_actual` puede ser `null`; comportamiento de
+  corridas viejas; aborto al arrancar si el esquema no coincide. En `models.ts`: `SinServicio` con
+  los campos de snapshot, `finca_nombre` y `costo_red_actual` aceptan `null`.
+- **Por qué:** el proyecto declara que el contrato manda sobre el código y que se cambia primero ahí.
+  Con el contrato atrasado, los próximos cambios de esquema (escenarios, jornadas) partirían de una
+  descripción falsa de las tablas. Los tipos de TS deben reflejar lo que la API realmente devuelve.
+- **Archivos tocados:** `docs/CONTRATO_API.md`, `frontend/src/app/core/models.ts`,
+  `docs/PLAN_ESCENARIOS_PARADEROS_JORNADAS.md` (fila C11).
+- **Impacto:** sin cambio de comportamiento ni de API; solo documentación y tipos opcionales/anulables.
+- **Verificación:** cada afirmación nueva del contrato se contrastó con `app/db/modelos.py`,
+  `schemas/simulador.py`, `services/simulacion.py`, `services/importar.py`, `repository/corridas.py` y
+  `db/esquema.py`. Frontend: `npm ci` (respeta `package-lock.json`, sin modificarlo),
+  `ng build` compila sin errores de tipos y `ng test --watch=false` → 8 archivos, 84 tests pasan.
+  Python no se tocó, por lo que no se re-corrió `pytest`. Entorno: Node 22; `node_modules/` y
+  `dist/` no se versionan. `npm ci` avisó que bloqueó 4 scripts de instalación (esbuild, lmdb, etc.);
+  el build y los tests funcionan igual.
+- **Horas:** estimadas 3 · reales ~1
+- **Pendientes / riesgos:** nuevo hallazgo C11 (mapa con
+  coordenadas nulas en corridas viejas; pantalla «sin servicio» muestra `#id` en vez del nombre).
+- **Commit:** pendiente.
+
 ### BIT-004 · 2026-12-07 · MILP: parámetros desde config (C2) y diagnóstico sin estado global (C6)
 - **Tipo:** corrección
 - **Requerimiento / tarea:** C2 y C6 del plan.

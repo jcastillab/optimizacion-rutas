@@ -5,7 +5,7 @@ export interface ErrorDetalle { campo: string; mensaje: string; }
 export interface Parada { id: number; nombre: string; lat: number; lon: number; }
 export interface Resumen {
   rutas: number; buses: number; personas: number; costo_total: number;
-  costo_red_actual: number; diferencia_pct: number | null; personas_sin_servicio: number; personas_sin_paradero?: number;
+  costo_red_actual: number | null; diferencia_pct: number | null; personas_sin_servicio: number; personas_sin_paradero?: number;
   /** Siempre en corridas nuevas; puede faltar en las viejas. */
   advertencias?: string[];
   /** Indicadores: solo en corridas nuevas. */
@@ -13,10 +13,14 @@ export interface Resumen {
   minutos_prom?: number | null; minutos_max?: number | null; cobertura_pct?: number | null;
 }
 export interface RutaSimulada {
-  ruta_simulada: number; finca_id: number; finca_nombre?: string; paraderos: Parada[]; personas: number; km: number;
+  ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;
   minutos_max: number; tipo_bus: string; capacidad: number; buses: number; costo_total: number;
 }
-export interface SinServicio { finca_id: number; paradero_id: number; personas: number; }
+export interface SinServicio {
+  finca_id: number; paradero_id: number; personas: number;
+  /** Snapshot de la corrida; null si es una corrida vieja y el registro ya no existe. */
+  paradero_nombre?: string | null; lat?: number | null; lon?: number | null; finca_nombre?: string | null;
+}
 export interface Corrida {
   id: number; creada: string; usuario: string;
   parametros: { velocidad_kmh: number; tiempo_max_min: number };

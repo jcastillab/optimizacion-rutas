@@ -7,12 +7,15 @@ se cambia aquí primero.
 
 ```text
 app/                   Backend Python (paquete existente)
-  core/                config.py, logging_config.py, errores.py, seguridad.py
-  db/                  base.py (engine/sesión), modelos.py, semilla.py
+  core/                config.py, logging_config.py, errores.py, seguridad.py, seguridad_http.py,
+                       limitador.py (límite de login por IP, en memoria)
+  db/                  base.py (engine/sesión), modelos.py, esquema.py (verifica la base al arrancar)
   schemas/             pydantic: entrada/salida por recurso
-  repository/          acceso a datos por recurso
-  api/                 main.py (create_app), deps.py, routers/*.py
-  services/            simulador_rutas.py (existente), simulacion.py (adapta DB -> simulador)
+  repository/          acceso a datos por recurso (auditoria, corridas, intentos, usuarios, base)
+  api/                 main.py (create_app), deps.py, crud.py (fábrica de CRUD), routers/*.py
+  services/            simulador_rutas.py (heurística), optimizador_milp.py (variante MILP),
+                       simulacion.py (adapta DB -> simulador), importar.py (ETL -> base),
+                       orden_paradas.py, recorrido.py, baseline_orden.py, distancia.py
 frontend/              Angular (standalone components, signals)
 data/app.db            SQLite (no versionado)   logs/app.log   Logs en JSON por línea
 ```
@@ -97,8 +100,10 @@ existente (`construir_tablas`) y **crea lo que falta, sin modificar lo que ya ex
 `cod_nivel2`; paraderos físicos únicos por nombre+lat+lon (6 decimales); tipos de bus
 con la mediana REGULAR por tipo; personas por identificación (si se repite, rige
 `regla_duplicados`: `ultima` por defecto o `primera`). Con `?sobrescribir=true` se
-pisan los existentes a propósito. Guarda en `parametros`: `costo_red_actual` (suma de
-tarifas REGULAR), `maestro_personas_total` y `maestro_personas_simuladas`.
+pisan los existentes a propósito. Guarda en `parametros` (se refrescan siempre):
+`costo_red_actual` (suma de tarifas REGULAR), `maestro_personas_total`,
+`maestro_personas_simuladas`, `duplicados_filas`, `duplicados_paraderos_distintos` y
+`regla_duplicados`.
 Respuesta: `{"fincas": {"creadas": 3, "actualizadas": 0}, "paraderos": {...},
 "personas": {...}, "tipos_bus": {...}, "avisos": ["..."]}`. `avisos` informa, entre
 otras cosas, cuántos registros difieren del Excel y no se modificaron, cuántas filas
@@ -109,7 +114,9 @@ maestro no cruzan con el catálogo de rutas.
 
 - `POST /api/simulador/ejecutar` (admin y lector), cuerpo opcional
   `{"velocidad_kmh": 25, "tiempo_max_min": 60}` (por defecto, de configuración).
-  Usa solo registros `activo`. Guarda y devuelve la corrida:
+  `velocidad_kmh` debe estar en (0, `velocidad_max_kmh`=150] y `tiempo_max_min` en
+  (0, `tiempo_max_limite_min`=600]; si no, `422`. `parametros` de la respuesta trae los
+  valores efectivos usados. Usa solo registros `activo`. Guarda y devuelve la corrida:
 
 ```json
 {"id": 7, "creada": "...", "usuario": "ana",
@@ -117,13 +124,19 @@ maestro no cruzan con el catálogo de rutas.
  "resumen": {"rutas": 14, "buses": 14, "personas": 413, "costo_total": 5840000,
              "costo_red_actual": 6604600, "diferencia_pct": -11.6,
              "personas_sin_servicio": 2, "personas_sin_paradero": 0,
+             "ocupacion_pct": 91.3, "costo_por_persona": 14143, "km_total": 301.5,
+             "minutos_prom": 38.2, "minutos_max": 58.9, "cobertura_pct": 99.5,
              "advertencias": ["Comparación orientativa: la red actual ..."]},
- "rutas": [{"ruta_simulada": 1, "finca_id": 1, "paraderos": [{"id": 3, "nombre": "A", "lat": 4.7, "lon": -74.2}],
+ "rutas": [{"ruta_simulada": 1, "finca_id": 1, "finca_nombre": "YARUMO",
+            "paraderos": [{"id": 3, "nombre": "A", "lat": 4.7, "lon": -74.2}],
             "personas": 40, "km": 18.2, "minutos_max": 43.7,
             "tipo_bus": "BUS", "capacidad": 40, "buses": 1, "costo_total": 458000}],
- "sin_servicio": [{"finca_id": 1, "paradero_id": 9, "personas": 2}]}
+ "sin_servicio": [{"finca_id": 1, "finca_nombre": "YARUMO", "paradero_id": 9,
+                   "paradero_nombre": "B", "lat": 4.9, "lon": -74.0, "personas": 2}]}
 ```
 
+- `costo_red_actual` es `null` si no se importaron los datos (no hay tarifas). `rutas[].paraderos`
+  va en orden de visita.
 - Indicadores en `resumen` (corridas nuevas; `null` si no hay personas servidas):
   `ocupacion_pct` (personas / asientos de los buses), `costo_por_persona`, `km_total`
   (km de la ruta × buses), `minutos_prom` (ponderado por personas), `minutos_max`,
@@ -135,8 +148,11 @@ maestro no cruzan con el catálogo de rutas.
   el proveedor) y la simulación cubre solo a las personas que cruzan con el catálogo de
   rutas; `advertencias` lo dice siempre y la pantalla debe mostrarlas junto al resultado.
 - Las corridas son **inmutables**: cada ruta guarda un snapshot de sus paraderos
-  (`id, nombre, lat, lon`) y de la finca (`finca_nombre`); editar o borrar paraderos,
-  fincas o buses después no cambia una corrida ya guardada.
+  (`id, nombre, lat, lon`) y de la finca (`finca_nombre`), y cada paradero sin servicio el suyo
+  (`paradero_nombre, lat, lon, finca_nombre`); editar o borrar paraderos, fincas o buses después
+  no cambia una corrida ya guardada. Las corridas del formato viejo (solo ids, sin snapshot) se
+  completan al leerlas con la tabla viva; si el paradero o la finca ya no existe, `nombre`,
+  `lat` y `lon` (o `finca_nombre`) llegan en `null`.
 - `GET /api/corridas` (lista paginada, solo `id, creada, usuario, resumen`),
   `GET /api/corridas/{id}` (completa), `DELETE /api/corridas/{id}` (admin).
 - Sin personas o sin tipos de bus activos: `422` `VALIDACION` con mensaje claro.
@@ -159,20 +175,22 @@ maestro no cruzan con el catálogo de rutas.
 | Tabla | Columnas |
 |---|---|
 | `usuarios` | id, usuario único (sin distinguir mayúsculas), nombre, clave_hash, rol (`admin`/`lector`), activo, creado |
-| `intentos_login` | usuario normalizado PK, fallos, bloqueado_hasta (cualquier nombre, exista o no) |
+| `intentos_login` | clave (usuario normalizado) PK, fallos, nivel (bloqueos seguidos; el retardo se duplica por nivel), bloqueado_hasta, ultimo (cualquier nombre, exista o no) |
 | `sesiones` | token_hash PK, usuario_id FK, creada, expira |
 | `fincas` | id, nombre único, cod_nivel2 (único si no es NULL), lat, lon, activo |
 | `paraderos` | id, nombre, lat, lon, activo; único (nombre, lat, lon a 6 decimales) |
 | `personas` | id, identificacion único, nombre, paradero_id FK null, finca_id FK, activo |
 | `tipos_bus` | id, tipo único, capacidad, costo, activo |
 | `corridas` | id, usuario_id FK, creada, parametros (JSON), resumen (JSON) |
-| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id, paraderos (JSON ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total |
-| `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas |
+| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico), finca_nombre (snapshot, null en corridas viejas), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total |
+| `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
 | `parametros` | clave PK, valor |
 
 Claves foráneas activas (`PRAGMA foreign_keys=ON`). Tablas con `create_all` al
-arrancar. Alembic queda fuera de la primera versión (`shortcut`).
+arrancar. Alembic queda fuera de la primera versión (`shortcut`): `create_all` no altera tablas
+existentes, así que `esquema.verificar_esquema` compara la base con los modelos al arrancar y
+aborta con un mensaje claro si falta una columna (o sobra una obligatoria sin valor por defecto).
 
 ## Pantallas del frontend
 
