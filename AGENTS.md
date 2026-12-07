@@ -39,6 +39,13 @@ un reporte de reconciliación.
    coincidir con el de las paradas (el alias `MSOQUERA` está en normalize.py).
 7. **Los insumos crudos (`datos/`, Excel/KML) no se editan a mano ni se
    versionan**; `data/` es salida regenerable del ETL.
+8. **Toda mejora o modificación deja una entrada en `docs/BITACORA.md`**
+   (plantilla al inicio del archivo): qué se hizo, por qué (y alternativas
+   descartadas), archivos tocados, impacto (datos, contrato, esquema),
+   verificación, horas estimadas vs. reales, pendientes y commit. La entrada
+   va en el mismo commit que el cambio; sin entrada no se da por terminada la
+   tarea. Numeración correlativa BIT-NNN, la más reciente arriba. Si el cambio
+   toca la API o el esquema, se actualiza antes `docs/CONTRATO_API.md`.
 
 ## Qué es realmente el núcleo
 
