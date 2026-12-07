@@ -69,15 +69,17 @@ class PersonaIn(BaseModel):
     nombre: Texto
     paradero_id: IdRef | None = None
     finca_id: IdRef
+    jornada_id: IdRef | None = None
     activo: bool = True
 
 
 class PersonaEdit(Parcial):
-    nulos = frozenset({"paradero_id"})
+    nulos = frozenset({"paradero_id", "jornada_id"})
     identificacion: Texto | None = None
     nombre: Texto | None = None
     paradero_id: IdRef | None = None
     finca_id: IdRef | None = None
+    jornada_id: IdRef | None = None
     activo: bool | None = None
 
 
@@ -87,6 +89,32 @@ class PersonaOut(Salida):
     nombre: str
     paradero_id: int | None
     finca_id: IdRef
+    jornada_id: int | None
+    activo: bool
+
+
+Hora = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]  # HH:MM
+
+
+class JornadaIn(BaseModel):
+    nombre: Texto
+    hora_entrada: Hora
+    hora_salida: Hora
+    activo: bool = True
+
+
+class JornadaEdit(Parcial):
+    nombre: Texto | None = None
+    hora_entrada: Hora | None = None
+    hora_salida: Hora | None = None
+    activo: bool | None = None
+
+
+class JornadaOut(Salida):
+    id: int
+    nombre: str
+    hora_entrada: str
+    hora_salida: str
     activo: bool
 
 

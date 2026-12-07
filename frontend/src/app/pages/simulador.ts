@@ -24,6 +24,17 @@ import { CorridaResultado } from '../shared/corrida-resultado';
           [attr.aria-invalid]="errores()['tiempo_max_min'] ? true : null" [attr.aria-describedby]="errores()['tiempo_max_min'] ? 'e-t' : null" />
         @if (errores()['tiempo_max_min']) { <small class="error" id="e-t">{{ errores()['tiempo_max_min'] }}</small> }
       </label>
+      <label>Sentido
+        <select name="sentido" [(ngModel)]="sentido">
+          <option value="ida">Ida (hacia la finca)</option>
+          <option value="regreso">Regreso (de la finca a los paraderos)</option>
+          <option value="ambos">Ida y regreso</option>
+        </select>
+      </label>
+      <label class="inline">
+        <input type="checkbox" name="jornadas" [(ngModel)]="jornadas" />
+        Separar por jornada (entrada en la ida, salida en el regreso)
+      </label>
       <label class="inline">
         <input type="checkbox" name="agrupar_fincas" [(ngModel)]="agrupar" />
         Agrupar fincas cercanas (rutas que bajan personas en varias fincas)
@@ -57,6 +68,8 @@ export class Simulador implements OnInit {
   tiempo: number | null = 60;
   escenarioId: number | null = null;
   agrupar = false;
+  sentido: 'ida' | 'regreso' | 'ambos' = 'ida';
+  jornadas = false;
   escenarios = signal<Escenario[]>([]);
   corrida = signal<Corrida | null>(null);
   cargando = signal(false);
@@ -77,8 +90,10 @@ export class Simulador implements OnInit {
   ejecutar() {
     if (this.cargando()) return;
     // las claves vacias se omiten para que el servidor use sus valores por defecto
-    const cuerpo: Record<string, number | boolean> = {};
+    const cuerpo: Record<string, number | boolean | string> = {};
     if (this.agrupar) cuerpo['agrupar_fincas'] = true;
+    if (this.jornadas) cuerpo['jornadas'] = true;
+    if (this.sentido !== 'ida') cuerpo['sentido'] = this.sentido;
     if (this.escenarioId != null) cuerpo['escenario_id'] = this.escenarioId;
     if (this.velocidad != null) cuerpo['velocidad_kmh'] = this.velocidad;
     if (this.tiempo != null) cuerpo['tiempo_max_min'] = this.tiempo;

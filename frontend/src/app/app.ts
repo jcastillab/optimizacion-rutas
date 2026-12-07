@@ -11,6 +11,7 @@ const ENLACES = [
   { ruta: '/paraderos', texto: 'Paraderos', admin: false },
   { ruta: '/fincas', texto: 'Fincas', admin: false },
   { ruta: '/tipos-bus', texto: 'Tipos de bus', admin: false },
+  { ruta: '/jornadas', texto: 'Jornadas', admin: false },
   { ruta: '/simulador', texto: 'Simulador', admin: false },
   { ruta: '/escenarios', texto: 'Escenarios', admin: false },
   { ruta: '/corridas', texto: 'Corridas', admin: false },

@@ -3,8 +3,8 @@ import { EMPTY, Observable, expand, reduce } from 'rxjs';
 import { ApiService } from './api.service';
 
 export interface Ref { id: number; nombre: string; }
-type Clave = 'fincas' | 'paraderos';
-const CLAVES: Clave[] = ['fincas', 'paraderos'];
+type Clave = 'fincas' | 'paraderos' | 'jornadas';
+const CLAVES: Clave[] = ['fincas', 'paraderos', 'jornadas'];
 
 /** Fincas y paraderos completos (pagina hasta traer todo), en cache; se refrescan tras cualquier escritura. */
 @Injectable({ providedIn: 'root' })
@@ -12,6 +12,7 @@ export class CatalogosService {
   private api = inject(ApiService);
   readonly fincas = signal<Ref[]>([]);
   readonly paraderos = signal<Ref[]>([]);
+  readonly jornadas = signal<Ref[]>([]);
   private pedido = new Set<Clave>();
 
   constructor() {
@@ -31,7 +32,7 @@ export class CatalogosService {
       if (this.pedido.has(k)) continue;
       this.pedido.add(k);
       this.todo(`/${k}`).subscribe({
-        next: (r) => (k === 'fincas' ? this.fincas : this.paraderos).set(r),
+        next: (r) => this[k].set(r),
         error: () => this.pedido.delete(k), // se reintenta en el proximo uso
       });
     }

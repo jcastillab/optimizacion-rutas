@@ -49,6 +49,17 @@ class Paradero(Base):
     activo: Mapped[bool] = mapped_column(default=True)
 
 
+class Jornada(Base):
+    """Hora de entrada y de salida del personal (2.4); la ida agrupa por entrada y el regreso por salida."""
+    __tablename__ = "jornadas"
+    __table_args__ = (UniqueConstraint("hora_entrada", "hora_salida"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(100))
+    hora_entrada: Mapped[str] = mapped_column(String(5))  # HH:MM
+    hora_salida: Mapped[str] = mapped_column(String(5))
+    activo: Mapped[bool] = mapped_column(default=True)
+
+
 class Persona(Base):
     __tablename__ = "personas"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -56,6 +67,7 @@ class Persona(Base):
     nombre: Mapped[str] = mapped_column(String(200))
     paradero_id: Mapped[int | None] = mapped_column(ForeignKey("paraderos.id"), default=None)
     finca_id: Mapped[int] = mapped_column(ForeignKey("fincas.id"))
+    jornada_id: Mapped[int | None] = mapped_column(ForeignKey("jornadas.id"), default=None)
     activo: Mapped[bool] = mapped_column(default=True)
 
 
@@ -130,6 +142,9 @@ class CorridaRuta(Base):
     geometria: Mapped[list | None] = mapped_column(JSON, default=None)
     # Fincas en orden de descarga [{id, nombre, personas}]; NULL en corridas anteriores (una sola finca: finca_id).
     fincas: Mapped[list | None] = mapped_column(JSON, default=None)
+    # 2.4: 'ida' o 'regreso' y la hora del grupo (entrada en la ida, salida en el regreso); NULL = ida sin hora.
+    sentido: Mapped[str | None] = mapped_column(String(10), default=None)
+    hora: Mapped[str | None] = mapped_column(String(5), default=None)
 
 
 class CorridaSinServicio(Base):

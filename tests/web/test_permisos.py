@@ -10,7 +10,7 @@ from app.api.main import create_app
 
 # (método, ruta, cuerpo, anónimo, lector, admin). Con cuerpo vacío/id inexistente, el admin que
 # "pasa" la autorización recibe 422/404 (lo que prueba que llegó al endpoint); None = se prueba aparte.
-RECURSOS = ["fincas", "paraderos", "personas", "tipos-bus", "escenarios"]
+RECURSOS = ["fincas", "paraderos", "personas", "tipos-bus", "escenarios", "jornadas"]
 TABLA = [
     ("GET", "/api/salud", None, 200, 200, 200),
     ("POST", "/api/auth/login", {}, 422, 422, 422),

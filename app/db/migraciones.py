@@ -103,11 +103,31 @@ def _v5(con: Connection) -> None:
         con.exec_driver_sql("ALTER TABLE corrida_rutas ADD COLUMN fincas JSON")
 
 
+def _v6(con: Connection) -> None:
+    """2.4 Jornadas y regreso: tabla jornadas, personas.jornada_id y sentido/hora de cada ruta. Idempotente."""
+    con.exec_driver_sql("""
+        CREATE TABLE IF NOT EXISTS jornadas (
+            id INTEGER NOT NULL PRIMARY KEY,
+            nombre VARCHAR(100) NOT NULL,
+            hora_entrada VARCHAR(5) NOT NULL,
+            hora_salida VARCHAR(5) NOT NULL,
+            activo BOOLEAN NOT NULL,
+            UNIQUE (hora_entrada, hora_salida)
+        )""")
+    for tabla, columna, tipo in (("personas", "jornada_id", "INTEGER REFERENCES jornadas (id)"),
+                                 ("corrida_rutas", "sentido", "VARCHAR(10)"), ("corrida_rutas", "hora", "VARCHAR(5)")):
+        columnas = [f[1] for f in con.exec_driver_sql(f"PRAGMA table_info({tabla})").fetchall()]
+        if columna not in columnas:
+            con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+
+
 MIGRACIONES: list[Migracion] = [
     Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2),
     Migracion(3, "corrida_rutas.geometria (recorrido por calles)", _v3, agrega=("corrida_rutas.geometria",)),
     Migracion(4, "tabla escenarios y corridas.escenario_id", _v4, agrega=("corridas.escenario_id",)),
     Migracion(5, "corrida_rutas.fincas (rutas de varias fincas)", _v5, agrega=("corrida_rutas.fincas",)),
+    Migracion(6, "jornadas, personas.jornada_id y sentido/hora de las rutas", _v6,
+              agrega=("personas.jornada_id", "corrida_rutas.sentido", "corrida_rutas.hora")),
 ]
 
 

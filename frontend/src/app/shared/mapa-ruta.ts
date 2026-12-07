@@ -22,6 +22,8 @@ export interface Geometria {
   paradas: { n: number; nombre: string; lat: number; lon: number }[];
   /** Primera finca de descarga (null si no se conoce). */
   finca: { nombre: string; lat: number; lon: number } | null;
+  /** En el regreso el bus sale de la finca y deja a la gente en los paraderos. */
+  regreso: boolean;
   /** Todas las fincas donde baja gente, en orden de descarga. */
   fincas: { nombre: string; lat: number; lon: number }[];
   /** Paraderos de la ruta sin coordenadas (corridas viejas cuyo paradero ya no existe). */
@@ -40,7 +42,7 @@ export function geometria(r: RutaSimulada, fincaOLista: Pick<Finca, 'nombre' | '
     .map((p, i) => ({ n: i + 1, nombre: p.nombre ?? `Paradero #${p.id}`, lat: p.lat, lon: p.lon }))
     .filter((p): p is { n: number; nombre: string; lat: number; lon: number } => esNum(p.lat) && esNum(p.lon));
   const calles = r.geometria?.length && r.geometria.every((p) => esNum(p[0]) && esNum(p[1])) ? r.geometria : null;
-  return { paradas, finca: fincas[0] ?? null, fincas, sinCoordenadas: r.paraderos.length - paradas.length, calles };
+  return { paradas, finca: fincas[0] ?? null, fincas, regreso: r.sentido === 'regreso', sinCoordenadas: r.paraderos.length - paradas.length, calles };
 }
 
 const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -65,7 +67,7 @@ const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
       @if (geo(); as g) {
         @if (!g.paradas.length && !g.fincas.length) { <p class="nota">Esta ruta no tiene coordenadas para dibujar.</p> }
         @else {
-          <p class="nota">Orden de recogida: números 1 a {{ g.paradas.length }}. @if (g.calles) { Línea: recorrido por calles (mapa de OpenStreetMap, sin tráfico) hasta la finca (cuadro rosa). }
+          <p class="nota">@if (g.regreso) { Regreso: el bus sale de la finca y deja a la gente en este orden, números 1 a {{ g.paradas.length }}. } @else { Orden de recogida: números 1 a {{ g.paradas.length }}. } @if (g.calles) { Línea: recorrido por calles (mapa de OpenStreetMap, sin tráfico) hasta la finca (cuadro rosa). }
             @else { Línea continua: recorrido entre paraderos; punteada: último tramo a la finca (cuadro rosa). Líneas rectas, no son las calles; esta corrida se calculó en línea recta. }
             Cambia el fondo (terreno, satélite, calles) con el control de la esquina del mapa.
             @if (g.sinCoordenadas) { <br />{{ g.sinCoordenadas }} paradero(s) sin coordenadas no se dibujan. }
@@ -129,7 +131,8 @@ export class MapaRuta implements OnDestroy {
         title: `${p.n}. ${p.nombre}`, alt: `Paradero ${p.n}`,
       }).bindTooltip(`${p.n}. ${esc(p.nombre)}`, { direction: 'top', offset: [0, -12] }).addTo(grupo);
     }
-    let anterior: L.LatLngTuple | null = g.paradas.length ? [g.paradas[g.paradas.length - 1].lat, g.paradas[g.paradas.length - 1].lon] : null;
+    const ultimaParada: L.LatLngTuple | null = g.paradas.length ? [g.paradas[g.paradas.length - 1].lat, g.paradas[g.paradas.length - 1].lon] : null;
+    let anterior: L.LatLngTuple | null = g.regreso ? null : ultimaParada;
     for (const finca of g.fincas) {
       const f: L.LatLngTuple = [finca.lat, finca.lon];
       puntos.push(f);
@@ -138,6 +141,9 @@ export class MapaRuta implements OnDestroy {
       L.marker(f, { icon: L.divIcon({ className: '', html: '<span class="marca-finca"></span>', iconSize: [26, 26], iconAnchor: [13, 13] }),
         title: `Finca ${finca.nombre}`, alt: `Finca ${finca.nombre}` })
         .bindTooltip(`Finca ${esc(finca.nombre)}`, { permanent: true, direction: 'bottom', offset: [0, 12] }).addTo(grupo);
+    }
+    if (g.regreso && anterior && g.paradas.length && !g.calles) {  // del último punto de la finca al primer paradero
+      L.polyline([anterior, [g.paradas[0].lat, g.paradas[0].lon]], { color: '#E64393', weight: 3, dashArray: '10 8' }).addTo(grupo);
     }
     if (g.calles) puntos.push(...g.calles);
     if (puntos.length) this.mapa.fitBounds(L.latLngBounds(puntos), { padding: [40, 40], maxZoom: 16 });

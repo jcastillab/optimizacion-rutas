@@ -94,6 +94,13 @@ avisadas; las clusterizaciones de 2.2 se aplicarán a las fincas del KML (no sol
 
 ### 2.4 Horas extras y jornadas, y el regreso
 
+**Implementado en BIT-019 (2026-12-07).** Hallazgo: los turnos sí vienen en el maestro, en la hoja
+`Asistencia_14-18` (hora de inicio y fin por persona y día; no estaban cargados). Diferencias con lo planeado:
+`Persona.jornada_id` y la tabla `Jornada` sí existen, pero las horas extra **no** se guardan en el escenario (se
+derivan de la jornada contra `jornada_horas_normales`); el regreso es la ida del grupo de salida invertida (misma
+métrica en ambos sentidos). Pendiente: reutilizar un bus entre la ida de un turno y el regreso de otro (fase
+opcional), el recargo por hora extra (no hay dato de tarifa) y qué mide la tarifa (viaje, día o mes).
+
 Hoy solo hay ida a la finca y un turno. `Persona` no tiene jornada ni hora de salida. AGENTS.md dice
 que el maestro trae turnos 1-4, pero `load_master.py` no los carga como columna: verificar en el
 Excel dónde vienen.

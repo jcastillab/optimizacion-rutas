@@ -93,6 +93,10 @@ un reporte de reconciliación.
   Paraderos a más de 25 km de la finca salen como sin
   servicio. Los sectores de YARUMO se asociaron a sus puntos del KML por nombre:
   confirmar.
+- **Jornadas y regreso** (`app/services/jornadas.py`, tabla `jornadas`, `sentido` y `jornadas` en el simulador): la
+  jornada de cada persona sale de la hoja `Asistencia_14-18` del maestro (la más frecuente de la semana). La ida agrupa
+  por hora de entrada y el regreso por hora de salida; el regreso es la ida invertida. Horas extra = lo que pasa de
+  `jornada_horas_normales`; no hay recargo de tarifa (dato no disponible). `jornada_espera_max_min` junta horas cercanas.
 - **Clusters de fincas** (`app/services/clusters.py`, `GET /api/clusters`, `agrupar_fincas` en el simulador):
   fincas a menos de `cluster_radio_km` (diámetro, hasta `cluster_max_fincas`) pueden compartir ruta; cada persona
   baja en su finca y el tiempo máximo cuenta por persona. Se parte de la solución por finca y solo se fusiona

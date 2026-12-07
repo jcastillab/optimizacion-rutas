@@ -13,7 +13,8 @@ USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_v
                    "test_migracion_2_crea_trabajos_sobre_una_base_anterior_con_datos",
                    "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas",
                    "test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas",
-                   "test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas"}
+                   "test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas",
+                   "test_migracion_6_agrega_jornadas_y_columnas_conservando_las_filas"}
 
 
 @pytest.fixture(autouse=True)
@@ -259,3 +260,35 @@ def test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas(tmp_path, s
     assert "fincas" in _columnas(e, "corrida_rutas")
     with e.connect() as con:
         assert con.exec_driver_sql("SELECT personas, fincas FROM corrida_rutas").one() == (5, None)
+
+
+@pytest.mark.parametrize("sellada", [0, 5], ids=["sin_version", "version_5"])
+def test_migracion_6_agrega_jornadas_y_columnas_conservando_las_filas(tmp_path, sellada):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        con.exec_driver_sql("DROP TABLE personas")  # SQLite no borra una columna con clave foránea: se recrea la anterior
+        con.exec_driver_sql("CREATE TABLE personas (id INTEGER NOT NULL PRIMARY KEY, identificacion VARCHAR(40) NOT NULL "
+                            "UNIQUE, nombre VARCHAR(200) NOT NULL, paradero_id INTEGER REFERENCES paraderos (id), "
+                            "finca_id INTEGER NOT NULL REFERENCES fincas (id), activo BOOLEAN NOT NULL)")
+        con.exec_driver_sql("ALTER TABLE corrida_rutas DROP COLUMN sentido")
+        con.exec_driver_sql("ALTER TABLE corrida_rutas DROP COLUMN hora")
+        con.exec_driver_sql("DROP TABLE jornadas")
+        con.exec_driver_sql("INSERT INTO fincas (nombre, lat, lon, activo) VALUES ('F', 4.8, -74.2, 1)")
+        con.exec_driver_sql("INSERT INTO personas (identificacion, nombre, finca_id, activo) VALUES ('1', 'x', 1, 1)")
+        con.exec_driver_sql("INSERT INTO usuarios (usuario, nombre, clave_hash, rol, activo, creado) "
+                            "VALUES ('u', 'U', 'x', 'admin', 1, '2026-01-01')")
+        con.exec_driver_sql("INSERT INTO corridas (usuario_id, creada, parametros, resumen) "
+                            "VALUES (1, '2026-01-01', '{}', '{}')")
+        con.exec_driver_sql("INSERT INTO corrida_rutas (corrida_id, ruta_simulada, finca_id, paraderos, personas, km, "
+                            "minutos_max, tipo_bus, capacidad, buses, costo_total) "
+                            "VALUES (1, 1, 1, '[]', 5, 1.0, 2.0, 'BUS', 40, 1, 100.0)")
+        con.commit()
+    mig._fijar_version(e, sellada)
+    preparar_base(e)
+    assert _version(e) == version_esperada() >= 6
+    assert _columnas(e, "jornadas") == ["id", "nombre", "hora_entrada", "hora_salida", "activo"]
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT identificacion, jornada_id FROM personas").one() == ("1", None)
+        assert con.exec_driver_sql("SELECT personas, sentido, hora FROM corrida_rutas").one() == (5, None, None)

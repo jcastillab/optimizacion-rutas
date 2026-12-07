@@ -117,8 +117,8 @@ maestro no cruzan con el catálogo de rutas.
 ## Simulador
 
 - `POST /api/simulador/ejecutar` (admin y lector), cuerpo opcional
-  `{"velocidad_kmh": 25, "tiempo_max_min": 60, "escenario_id": 3, "agrupar_fincas": false}` (por defecto, de configuración; sin
-  `escenario_id` se simula el personal actual; `agrupar_fincas` ver «Clusters de fincas»). Con `escenario_id` inexistente: `404`; ver «Escenarios».
+  `{"velocidad_kmh": 25, "tiempo_max_min": 60, "escenario_id": 3, "agrupar_fincas": false, "sentido": "ida", "jornadas": false}` (por defecto, de configuración; sin
+  `escenario_id` se simula el personal actual; `agrupar_fincas` ver «Clusters de fincas»; `sentido` y `jornadas` ver «Jornadas y regreso»). Con `escenario_id` inexistente: `404`; ver «Escenarios».
   `velocidad_kmh` debe estar en (0, `velocidad_max_kmh`=150] y `tiempo_max_min` en
   (0, `tiempo_max_limite_min`=600]; si no, `422`. `parametros` de la respuesta trae los
   valores efectivos usados. Usa solo registros `activo`. Guarda y devuelve la corrida:
@@ -240,6 +240,33 @@ Fincas cercanas pueden compartir ruta: la ruta recoge en varios paraderos y cada
 - La importación de datos locales ahora crea también las demás fincas del KML (sin `cod_nivel2` ni personas):
   entran a `GET /api/clusters` y quedan listas para recibir personas.
 
+## Jornadas y regreso
+
+Cada persona tiene una jornada (hora de entrada y de salida, `HH:MM`). La ida agrupa a quienes entran a la misma
+hora; el regreso, a quienes salen a la misma hora, así que quienes salen tarde forman una ruta de regreso aparte.
+
+- `GET/POST /api/jornadas`, `GET/PATCH/DELETE /api/jornadas/{id}` (lectura para todos, escritura admin; lista con
+  `q` y `activo`). Cuerpo: `{"nombre": "06:00-14:00", "hora_entrada": "06:00", "hora_salida": "14:00", "activo": true}`.
+  Las horas deben ser `HH:MM` (`422`); el par (entrada, salida) es único (`409`); borrar una jornada con personas es `409`.
+- `personas.jornada_id` (opcional, `null` permitido, `422` si no existe) en el alta y la edición de personas; filtro `?jornada_id=`.
+- La importación de datos locales lee la hoja `Asistencia_14-18` del maestro: la jornada de cada persona es la que
+  más veces marcó con asistencia confirmada (empate: la menor), crea las jornadas que falten y **no pisa** la ya asignada.
+- `POST /api/simulador/ejecutar` y `/trabajos` aceptan `"sentido": "ida" | "regreso" | "ambos"` (por defecto `ida`) y
+  `"jornadas": true|false`. Sin `jornadas` la ida es idéntica a antes. Con ellas, la ida se separa por hora de entrada y el
+  regreso por hora de salida; quien no tiene jornada forma su propio grupo. Con `jornada_espera_max_min` (config, 0 por
+  defecto) se juntan horas a menos de N minutos (la ida llega a la primera hora del grupo; el regreso sale en la última).
+- El regreso es la ida del grupo recorrida al revés (el bus sale de la finca y deja a cada persona en su paradero; la
+  métrica del optimizador promedia los dos sentidos de cada tramo, así que el tiempo por persona es el mismo): cambia quién
+  comparte bus, no el trazado. Cada ruta trae `sentido` (`ida`/`regreso`) y `hora` (`HH:MM` o `null`); `paraderos` y
+  `fincas` van en el orden de recorrido de ese sentido y `geometria` sale de la finca en el regreso.
+- `resumen` con jornadas o regreso: `costo_ida`, `costo_regreso`, `personas_hora_extra`, `horas_extra_personas`,
+  `costo_regreso_hora_extra` (regresos de las horas de salida con horas extra) y `personas_sin_jornada`. Horas extra =
+  lo que la jornada pasa de `jornada_horas_normales` (8); **no hay recargo de tarifa** (el dato no está en los archivos).
+- Con `ambos`: `personas` cuenta cada persona una vez, `ocupacion_pct` y `minutos_prom` usan los dos sentidos y
+  `diferencia_pct` es `null` (la red actual es de un solo sentido). `parametros` guarda `sentido` y `jornadas` si no son los
+  valores por defecto. Los paraderos sin servicio salen una vez.
+- Escenarios: las personas sintéticas heredan la jornada en ciclo entre las personas de su paradero.
+
 ## Logs y auditoría
 
 - Archivo `logs/app.log`: una línea JSON por evento
@@ -262,11 +289,12 @@ Fincas cercanas pueden compartir ruta: la ruta recoge en varios paraderos y cada
 | `sesiones` | token_hash PK, usuario_id FK, creada, expira |
 | `fincas` | id, nombre único, cod_nivel2 (único si no es NULL), lat, lon, activo |
 | `paraderos` | id, nombre, lat, lon, activo; único (nombre, lat, lon a 6 decimales) |
-| `personas` | id, identificacion único, nombre, paradero_id FK null, finca_id FK, activo |
+| `personas` | id, identificacion único, nombre, paradero_id FK null, finca_id FK, jornada_id FK null, activo |
+| `jornadas` | id, nombre, hora_entrada (`HH:MM`), hora_salida, activo; único (hora_entrada, hora_salida) |
 | `tipos_bus` | id, tipo único, capacidad, costo, activo |
 | `corridas` | id, usuario_id FK, creada, escenario_id (sin FK: histórico; NULL = sin escenario), parametros (JSON), resumen (JSON) |
 | `escenarios` | id, nombre único, factor_global, factor_por_finca (JSON `{finca_id: factor}`), semilla, creado, usuario_id FK null |
-| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico; la de más personas), finca_nombre (snapshot, null en corridas viejas), fincas (JSON `[{id, nombre, personas}]` en orden de descarga; NULL en corridas anteriores), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
+| `corrida_rutas` | id, corrida_id FK, ruta_simulada, finca_id (sin FK: histórico; la de más personas), finca_nombre (snapshot, null en corridas viejas), fincas (JSON `[{id, nombre, personas}]` en orden de descarga; NULL en corridas anteriores), sentido (`ida`/`regreso`; NULL en corridas anteriores = ida), hora (`HH:MM`, NULL sin jornada), paraderos (JSON: `[{id, nombre, lat, lon}]` en orden de visita; corridas viejas: solo ids), personas, km, minutos_max, tipo_bus, capacidad, buses, costo_total, geometria (JSON `[[lat, lon], ...]` por calles; NULL en línea recta y en corridas viejas) |
 | `corrida_sin_servicio` | id, corrida_id FK, finca_id, paradero_id, personas, paradero_nombre, lat, lon, finca_nombre (snapshots, null en corridas viejas) |
 | `trabajos` | id, usuario_id FK, tipo (`simulacion`), estado (`pendiente`/`ejecutando`/`terminado`/`error`), parametros (JSON), creado, iniciado, terminado, corrida_id (sin FK: la corrida puede borrarse), error |
 | `eventos` | id, fecha, usuario, accion, entidad, entidad_id, detalle, request_id |
@@ -275,7 +303,7 @@ Fincas cercanas pueden compartir ruta: la ruta recoge en varios paraderos y cada
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`; `5` añade `corrida_rutas.fincas`. Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`; `5` añade `corrida_rutas.fincas`; `6` añade `jornadas`, `personas.jornada_id` y `corrida_rutas.sentido/hora`. Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;
@@ -292,7 +320,7 @@ Todo cambio de columnas o tablas = una migración nueva con versión consecutiva
 ## Pantallas del frontend
 
 Login · Inicio (resumen y última corrida) · Personas · Paraderos · Fincas ·
-Tipos de bus · Escenarios (lista, alta por admin, comparación contra la base) · Simulador (parámetros, selector de escenario, casilla «Agrupar fincas cercanas», ejecutar, resultados, comparación orientativa
+Tipos de bus · Escenarios (lista, alta por admin, comparación contra la base) · Jornadas · Simulador (parámetros, selector de escenario, sentido (ida/regreso/ambos), «Separar por jornada», casilla «Agrupar fincas cercanas», ejecutar, resultados, comparación orientativa
 con la red actual y sus `advertencias`) · Corridas (historial y detalle) ·
 Importar (admin; con casilla «sobrescribir existentes» y confirmación) ·
 Usuarios (admin) · Eventos (admin).

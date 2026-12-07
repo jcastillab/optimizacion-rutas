@@ -15,6 +15,9 @@ export interface Resumen {
   personas_sinteticas?: number;
   /** Solo con agrupar fincas: rutas que bajan personas en más de una finca. */
   rutas_multifinca?: number;
+  /** Solo con jornadas o regreso. Las horas extra son lo que pasa de las horas normales; no incluyen recargo de tarifa. */
+  costo_ida?: number; costo_regreso?: number; personas_hora_extra?: number; horas_extra_personas?: number;
+  costo_regreso_hora_extra?: number; personas_sin_jornada?: number;
 }
 export interface RutaSimulada {
   ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;
@@ -23,6 +26,10 @@ export interface RutaSimulada {
   geometria?: [number, number][] | null;
   /** Fincas en orden de descarga con las personas que bajan en cada una; null/ausente en corridas anteriores. */
   fincas?: { id: number; nombre: string | null; personas: number }[] | null;
+  /** Ausente en corridas anteriores (= ida). En el regreso el bus sale de la finca y deja a la gente. */
+  sentido?: 'ida' | 'regreso';
+  /** Hora del grupo: entrada en la ida, salida en el regreso; null si no se separó por jornada. */
+  hora?: string | null;
 }
 export interface SinServicio {
   finca_id: number; paradero_id: number; personas: number;
@@ -34,13 +41,14 @@ export interface Corrida {
   parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera';
     /** Solo si se pidió agrupar fincas cercanas: grupos de ids de finca que pudieron compartir ruta. */
     agrupar_fincas?: boolean; clusters?: number[][];
+    sentido?: 'ida' | 'regreso' | 'ambos'; jornadas?: boolean;
     /** Snapshot del escenario aplicado; ausente en la corrida base. */
     escenario?: { id: number; nombre: string; factor_global: number; factor_por_finca: Record<string, number>; semilla: number } };
   resumen: Resumen; rutas?: RutaSimulada[]; sin_servicio?: SinServicio[];
 }
 export interface Trabajo {
   id: number; estado: 'pendiente' | 'ejecutando' | 'terminado' | 'error';
-  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null; escenario_id?: number | null; agrupar_fincas?: boolean };
+  parametros: { velocidad_kmh: number | null; tiempo_max_min: number | null; escenario_id?: number | null; agrupar_fincas?: boolean; sentido?: string; jornadas?: boolean };
   creado: string; iniciado: string | null; terminado: string | null;
   corrida_id: number | null; error: string | null;
 }

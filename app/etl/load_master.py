@@ -19,6 +19,8 @@ class DatosCrudos:
     rutas_paradas: pd.DataFrame
     proveedores_tarifas: pd.DataFrame
     posiciones: pd.DataFrame
+    # Hoja de asistencia con los turnos (hora de inicio y fin); None si el archivo no la trae.
+    asistencia: pd.DataFrame | None = None
 
 
 def cargar_datos_crudos(maestro_file: Path, posiciones_file: Path) -> DatosCrudos:
@@ -28,6 +30,10 @@ def cargar_datos_crudos(maestro_file: Path, posiciones_file: Path) -> DatosCrudo
         maestro_file, sheet_name="Proveedores_y_Tarifas"
     )
     posiciones = pd.read_excel(posiciones_file, sheet_name="Hoja1")
+    try:
+        asistencia = pd.read_excel(maestro_file, sheet_name="Asistencia_14-18")
+    except ValueError:  # la hoja no existe
+        asistencia = None
 
     empleados.columns = [
         "identificacion",
@@ -69,4 +75,5 @@ def cargar_datos_crudos(maestro_file: Path, posiciones_file: Path) -> DatosCrudo
         rutas_paradas=rutas_paradas,
         proveedores_tarifas=proveedores_tarifas,
         posiciones=posiciones,
+        asistencia=asistencia,
     )

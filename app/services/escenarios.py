@@ -59,8 +59,13 @@ def escalar_empleados(emp: pd.DataFrame, factor_global: float, por_finca: Mappin
             conservar.extend(ordenado.index[sorted(elegidos)])
         else:
             conservar.extend(grupo.index)
-            nuevas.extend({"identificacion": f"{PREFIJO_SINTETICA}{int(finca)}-{int(parada)}-{k:03d}",
-                           "parada_id": parada, "cod_nivel2": finca} for k in range(1, objetivo - n + 1))
+            jornadas = ordenado["jornada_id"].tolist() if "jornada_id" in emp else None
+            for k in range(1, objetivo - n + 1):  # la jornada se reparte en ciclo entre las personas de la celda
+                fila = {"identificacion": f"{PREFIJO_SINTETICA}{int(finca)}-{int(parada)}-{k:03d}",
+                        "parada_id": parada, "cod_nivel2": finca}
+                if jornadas is not None:
+                    fila["jornada_id"] = jornadas[(k - 1) % n]
+                nuevas.append(fila)
     salida = emp.loc[sorted(conservar)]
     if nuevas:
         extra = pd.DataFrame(nuevas, columns=emp.columns.tolist())

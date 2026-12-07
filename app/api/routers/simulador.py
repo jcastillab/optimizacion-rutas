@@ -37,7 +37,7 @@ def ejecutar(request: Request, params: ParametrosIn | None = Body(default=None),
              usuario=Depends(usuario_actual)):
     params = params or ParametrosIn()
     calculo = simulacion.calcular(db, params.velocidad_kmh, params.tiempo_max_min, params.escenario_id,
-                                  params.agrupar_fincas)
+                                  params.agrupar_fincas, sentido=params.sentido, jornadas=params.jornadas)
     with request.app.state.sessionmaker() as escritura:  # sesión corta, BEGIN IMMEDIATE
         c = simulacion.guardar(escritura, usuario.id, calculo)
         registrar(escritura, request, "simular", "corrida", c.id,

@@ -22,6 +22,7 @@ export class Personas {
     { clave: 'nombre', titulo: 'Nombre' },
     { clave: 'finca_id', titulo: 'Finca', fmt: (f) => this.cat.nombre(this.cat.fincas(), f.finca_id) },
     { clave: 'paradero_id', titulo: 'Paradero', fmt: (f) => this.cat.nombre(this.cat.paraderos(), f.paradero_id) },
+    { clave: 'jornada_id', titulo: 'Jornada', fmt: (f) => this.cat.nombre(this.cat.jornadas(), f.jornada_id) },
     { clave: 'activo', titulo: 'Activa' },
   ]);
 
@@ -32,6 +33,7 @@ export class Personas {
       { clave: 'nombre', etiqueta: 'Nombre', tipo: 'text', requerido: true },
       { clave: 'finca_id', etiqueta: 'Finca', tipo: 'select', requerido: true, opciones: op(this.cat.fincas()) },
       { clave: 'paradero_id', etiqueta: 'Paradero', tipo: 'select', opciones: op(this.cat.paraderos()) },
+      { clave: 'jornada_id', etiqueta: 'Jornada (entrada-salida)', tipo: 'select', opciones: op(this.cat.jornadas()) },
       { clave: 'activo', etiqueta: 'Activa', tipo: 'checkbox' },
     ];
   });

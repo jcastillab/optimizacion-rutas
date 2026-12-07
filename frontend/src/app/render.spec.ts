@@ -183,3 +183,32 @@ describe('render con datos reales del API', () => {
     expect(t).toContain('1 registro ·');
   });
 });
+
+describe('Jornadas y regreso', () => {
+  it('muestra sentido y hora de cada ruta y los indicadores de horas extra', async () => {
+    const http = montar();
+    const f = TestBed.createComponent(CorridaResultado);
+    const resumen = { ...corrida.resumen, costo_ida: 100, costo_regreso: 250, costo_regreso_hora_extra: 120,
+      personas_hora_extra: 56, horas_extra_personas: 114.25, personas_sin_jornada: 31 };
+    f.componentRef.setInput('corrida', { ...corrida, resumen, rutas: [
+      { ...corrida.rutas![0], sentido: 'regreso', hora: '16:45' }, { ...corrida.rutas![0], ruta_simulada: 2, sentido: 'ida', hora: '06:00' }] });
+    f.detectChanges();
+    http.match(() => true);
+    const t = texto(f.nativeElement);
+    expect(t).toContain('Regreso 16:45');
+    expect(t).toContain('Ida 06:00');
+    expect(t).toContain('Costo del regreso');
+    expect(t).toContain('114,3'); // horas extra con el locale de la app
+    expect(t).toContain('no incluyen ningún recargo');
+  });
+
+  it('sin jornadas ni regreso no aparece la columna de sentido', async () => {
+    const http = montar();
+    const f = TestBed.createComponent(CorridaResultado);
+    f.componentRef.setInput('corrida', corrida);
+    f.detectChanges();
+    http.match(() => true);
+    expect(texto(f.nativeElement)).not.toContain('Sentido y hora');
+    expect(texto(f.nativeElement)).not.toContain('Ida, regreso y horas extra');
+  });
+});

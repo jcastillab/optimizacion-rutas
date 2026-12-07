@@ -129,3 +129,14 @@ def test_regla_de_duplicados_primera_o_ultima(admin, monkeypatch):
     r = admin.post("/api/importar/datos-locales", params={"sobrescribir": "true"}).json()
     primera = {p["identificacion"]: p["paradero_id"] for p in _por_nombre(admin, "personas")}
     assert r["personas"]["actualizadas"] > 0 and primera != ultima
+
+
+def test_la_importacion_asigna_la_jornada_de_la_hoja_de_asistencia(admin):
+    admin.post("/api/importar/datos-locales")
+    jornadas = admin.get("/api/jornadas", params={"por_pagina": 200}).json()["items"]
+    assert jornadas and all(j["nombre"] == f"{j['hora_entrada']}-{j['hora_salida']}" for j in jornadas)
+    personas = admin.get("/api/personas", params={"por_pagina": 200}).json()
+    assert any(p["jornada_id"] for p in personas["items"])
+    r = admin.post("/api/importar/datos-locales").json()  # idempotente: no vuelve a tocar nada
+    assert r["personas"] == {"creadas": 0, "actualizadas": 0}
+    assert len(admin.get("/api/jornadas", params={"por_pagina": 200}).json()["items"]) == len(jornadas)

@@ -98,3 +98,11 @@ def test_factor_efectivo_de_la_finca_prefiere_el_propio():
     assert esc.factor_de(6, 0.8, {"5": 1.4}) == 0.8
     with pytest.raises(ValueError):
         esc.factor_de(6, -1, {})
+
+
+def test_las_sinteticas_heredan_la_jornada_en_ciclo_dentro_de_la_celda():
+    emp = _emp({(1, 10): 4}).assign(jornada_id=[7, 7, 8, 8])
+    out, sint = esc.escalar_empleados(emp, 1.5, {}, semilla=1)  # +2 sintéticas
+    nuevas = out[out["identificacion"].str.startswith("SINT-")].sort_values("identificacion")
+    assert sint == 2 and out["jornada_id"].notna().all()
+    assert nuevas["jornada_id"].tolist() == [7, 7]  # ciclo sobre las 4 personas ordenadas por identificación

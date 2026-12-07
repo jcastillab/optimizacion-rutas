@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     # fincas de un mismo cluster pueden compartir ruta cuando el simulador se pide con agrupar_fincas.
     cluster_radio_km: float = 3.0
     cluster_max_fincas: int = 4
+    # Jornadas (app/services/jornadas.py): horas de una jornada que no cuentan como extra.
+    jornada_horas_normales: float = 8.0
+    # Minutos que una persona puede esperar para compartir bus con quien entra/sale a otra hora (0 = solo la misma hora).
+    jornada_espera_max_min: int = 0
     # Importación: qué fila de una identificación repetida se conserva.
     regla_duplicados: Literal["ultima", "primera"] = "ultima"
     # Distancia (app/services/distancia.py y carretera.py). "carretera" usa el motor Valhalla local sobre

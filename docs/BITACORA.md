@@ -22,6 +22,41 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-019 · 2026-12-07 · Jornadas, horas extra y regreso del personal (2.4)
+- **Tipo:** mejora
+- **Requerimiento / tarea:** 2.4 del plan: considerar horas extras y diferencias de jornada para el regreso del personal.
+- **Qué se hizo:**
+  1. Los turnos están en la hoja `Asistencia_14-18` (no se cargaba): `load_master` la lee y `jornada_por_persona` toma la jornada
+     más frecuente de cada persona (solo asistencias confirmadas; empate: la menor).
+  2. Tabla `jornadas` + `personas.jornada_id` + `corrida_rutas.sentido/hora` (migración v6); CRUD `/api/jornadas`; la importación
+     crea las jornadas y asigna la de cada persona sin pisar la existente.
+  3. `app/services/jornadas.py`: `simular_por_jornada` corre el simulador por (hora, sentido). La ida agrupa por entrada, el regreso por
+     salida y el regreso recorre la ida del grupo al revés. `jornada_espera_max_min` junta horas cercanas.
+  4. `sentido` (`ida`/`regreso`/`ambos`) y `jornadas` en el simulador y los trabajos; indicadores `costo_ida`, `costo_regreso`,
+     `horas_extra_personas`, `personas_hora_extra`, `costo_regreso_hora_extra`, `personas_sin_jornada`.
+  5. Front: página Jornadas, jornada en Personas, selectores de sentido y jornada en el simulador, columna «Sentido y hora», indicadores
+     y mapa del regreso (sale de la finca).
+- **Por qué:** quienes salen tarde (15:30, 16:45) no pueden compartir el bus de las 14:00; hasta ahora solo se simulaba la ida de un turno.
+  Alternativas descartadas: inventar un recargo por hora extra (no hay dato: se reportan horas y el costo de esos regresos); resolver
+  el regreso con un modelo propio (con la métrica simétrica sería la ida invertida, solo cambia la composición de los grupos); fijar
+  la jornada por día (la fuente es una semana; se usa la más frecuente).
+- **Archivos tocados:** `app/services/{jornadas,simulacion,importar,escenarios,trabajos}.py`, `app/etl/load_master.py`,
+  `app/api/routers/{recursos,simulador}.py`, `app/api/main.py`, `app/db/{modelos,migraciones}.py`, `app/schemas/{recursos,simulador}.py`,
+  `app/repository/corridas.py`, `app/core/config.py` (`jornada_horas_normales`, `jornada_espera_max_min`), frontend (`jornadas.ts`,
+  `personas.ts`, `simulador.ts`, `corrida-resultado.ts`, `mapa-ruta.ts`, `catalogos.service.ts`, `models.ts`, rutas y menú), pruebas, contrato, plan, `AGENTS.md`.
+- **Impacto:** esquema v5 → v6 (copia previa automática); contrato nuevo (`/api/jornadas`, `sentido`, `jornadas`, `jornada_id`); importar crea
+  6 jornadas y asigna 384 personas (31 quedan sin jornada); por defecto nada cambia (ida sin jornadas).
+- **Verificación:** 446 pruebas pytest (nuevas: horas extra, jornada típica, simulación por jornada y sentido, API, migración v6 desde
+  bases v0 y v5 con datos, importación idempotente, sintéticas con jornada), 94 del front, `ruff`, `ng build`. Datos reales (calles, 25 km/h,
+  60 min, 413 personas): ida de siempre 14 buses / 5,84 M; ida por jornada 17 / 6,64 M (+13,7 %; 19 personas entran a las 02:00); regreso por
+  jornada 23 buses / 8,39 M, de los cuales 2,21 M son regresos con horas extra (56 personas, 114,25 personas-hora); con espera de 30 min el
+  regreso baja a 21 buses / 7,76 M (−7,5 %); ida y regreso con fincas agrupadas 36 buses / 13,77 M (30 min: 13,14 M).
+- **Horas:** estimadas 30 · reales ~4.
+- **Pendientes / riesgos:** la jornada es la más frecuente de una sola semana (14-18 de septiembre) y 31 personas no tienen jornada (forman su
+  propio grupo y suben el costo); la espera máxima no mide cuánto espera cada persona; reutilizar un bus entre ida y regreso queda fuera;
+  qué mide la tarifa (viaje, día o mes) y el recargo por hora extra siguen sin respuesta; `ambos` no se compara con la red actual.
+- **Commit:** pendiente.
+
 ### BIT-018 · 2026-12-07 · Clusters de fincas y rutas de varias fincas (2.2)
 - **Tipo:** mejora
 - **Requerimiento / tarea:** 2.2 del plan: clusterizar las fincas del KML y permitir rutas de varios paraderos a varias fincas.

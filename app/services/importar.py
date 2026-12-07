@@ -20,9 +20,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.errores import Validacion
-from app.db.modelos import Finca, Paradero, Parametro, Persona, TipoBus
+from app.db.modelos import Finca, Jornada, Paradero, Parametro, Persona, TipoBus
 from app.etl.build_tables import construir_tablas
 from app.etl.load_master import cargar_datos_crudos
+from app.services.jornadas import jornada_por_persona
 from app.services.simulador_rutas import catalogo_buses
 
 
@@ -194,6 +195,24 @@ def importar_datos_locales(db: Session, sobrescribir: bool = False) -> dict:
              "paradero_id": paradero.id if paradero else None, "finca_id": finca.id})
     if sin_finca:
         avisos.append(f"{sin_finca} personas no se importaron por no tener finca con punto en el KML.")
+
+    # --- jornadas (2.4): la más frecuente de cada persona en la hoja de asistencia; no pisa la ya asignada ---
+    if datos.asistencia is not None:
+        por_persona = {_ident(k): v for k, v in jornada_por_persona(datos.asistencia).items()}
+        existentes_j = {(j.hora_entrada, j.hora_salida): j for j in db.scalars(select(Jornada))}
+        for par in sorted(set(por_persona.values())):
+            if par not in existentes_j:
+                existentes_j[par] = Jornada(nombre=f"{par[0]}-{par[1]}", hora_entrada=par[0], hora_salida=par[1])
+                db.add(existentes_j[par])
+        db.flush()
+        con_jornada = 0
+        for ident, p in existentes_e.items():
+            par = por_persona.get(ident)
+            if par is not None and p.jornada_id is None:
+                p.jornada_id, con_jornada = existentes_j[par].id, con_jornada + 1
+        if con_jornada:
+            avisos.append(f"{con_jornada} personas recibieron su jornada de la hoja de asistencia (la más frecuente "
+                          "de la semana); las demás quedan sin jornada.")
 
     # --- tipos de bus (mediana REGULAR por tipo) ---
     cuenta_b = _Cuenta(sobrescribir)
