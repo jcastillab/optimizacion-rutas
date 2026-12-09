@@ -14,6 +14,7 @@ Lat6 = Annotated[Lat, AfterValidator(lambda v: round(v, 6))]
 Lon6 = Annotated[Lon, AfterValidator(lambda v: round(v, 6))]
 Capacidad = Annotated[int, Field(gt=0, le=10_000)]
 Costo = Annotated[float, Field(ge=0, le=1e12)]
+Disponibles = Annotated[int, Field(ge=0, le=10_000)]
 
 
 class FincaIn(BaseModel):
@@ -123,13 +124,16 @@ class TipoBusIn(BaseModel):
     capacidad: Capacidad
     costo: Costo
     activo: bool = True
+    disponibles: Disponibles | None = None  # buses que se pueden usar a la vez; null = sin límite
 
 
 class TipoBusEdit(Parcial):
+    nulos = frozenset({"disponibles"})  # null = quitar el límite de flota
     tipo: Texto | None = None
     capacidad: Capacidad | None = None
     costo: Costo | None = None
     activo: bool | None = None
+    disponibles: Disponibles | None = None
 
 
 class TipoBusOut(Salida):
@@ -138,3 +142,4 @@ class TipoBusOut(Salida):
     capacidad: int
     costo: float
     activo: bool
+    disponibles: int | None = None

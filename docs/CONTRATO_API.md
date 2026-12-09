@@ -91,7 +91,7 @@ Escritura (`POST`, `PATCH`, `DELETE`) solo **admin**; lectura admin y lector.
 | Fincas | `/api/fincas` | `id, nombre*, cod_nivel2, lat*, lon*, activo` | `activo` | `nombre` único; no se borra con personas (`409`: desactivar) |
 | Paraderos | `/api/paraderos` | `id, nombre*, lat*, lon*, activo` | `activo` | (nombre, lat, lon) único; no se borra con personas |
 | Personas | `/api/personas` | `id, identificacion*, nombre*, paradero_id, finca_id*, activo` | `paradero_id, finca_id, activo` | `identificacion` única; `finca_id` debe existir |
-| Tipos de bus | `/api/tipos-bus` | `id, tipo*, capacidad*, costo*, activo` | — | `tipo` único; `capacidad > 0`, `costo >= 0` |
+| Tipos de bus | `/api/tipos-bus` | `id, tipo*, capacidad*, costo*, activo, disponibles` | — | `tipo` único; `capacidad > 0`, `costo >= 0`; `disponibles` (0 a 10.000, `null` = sin límite) son los buses de ese tipo que se pueden usar a la vez |
 | Usuarios | `/api/usuarios` | `id, usuario*, nombre*, rol*, activo`, `clave` (solo entrada) | — | solo admin (también lectura); sin `DELETE` (se desactiva) |
 
 `lat` entre -90 y 90, `lon` entre -180 y 180 (`422` si no).
@@ -159,6 +159,11 @@ maestro no cruzan con el catálogo de rutas.
   (km de la ruta × buses), `minutos_prom` (ponderado por personas), `minutos_max`,
   `cobertura_pct` (servidas / servidas + sin servicio + sin paradero). Son sobre las
   personas simuladas, no sobre el maestro completo.
+- **Flota.** `resumen.flota` = `[{"tipo", "disponibles" (null = sin límite), "usados", "excedidos"}]`: `usados` es el mayor
+  número de buses de ese tipo que un mismo grupo (hora y sentido) necesita a la vez (los de grupos distintos se reutilizan). Con
+  `disponibles` en algún tipo activo, cada grupo de rutas se asigna a tipos de bus con un problema exacto (HiGHS) al menor costo sin
+  pasar del límite; las rutas ya armadas no cambian de paraderos. Si la flota no alcanza, la corrida termina igual con el menor
+  excedente, `excedidos > 0` y una advertencia «faltan N bus(es) de TIPO».
 - `diferencia_pct` es `null` cuando no es comparable (0 rutas, o la red actual cubre menos personas que las simuladas —parámetro `red_actual_personas` del import—, sin `costo_red_actual`, o
   el conjunto simulado difiere del importado por registros inactivos). **La cifra es
   orientativa:** `costo_red_actual` supone un bus por fila de tarifa (no confirmado con
@@ -444,7 +449,7 @@ Sin permisos por rol: admin y lector tienen el mismo acceso.
 Claves foráneas activas (`PRAGMA foreign_keys=ON`).
 
 **Versión del esquema y migraciones** (`app/db/migraciones.py`, sin Alembic): la versión vive en el
-`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`; `5` añade `corrida_rutas.fincas`; `6` añade `jornadas`, `personas.jornada_id` y `corrida_rutas.sentido/hora`. Al arrancar
+`PRAGMA user_version` del archivo SQLite. `1` es el esquema sin `trabajos`; `2` añade `trabajos` (C9b); `3` añade `corrida_rutas.geometria`; `4` añade `escenarios` y `corridas.escenario_id`; `5` añade `corrida_rutas.fincas`; `6` añade `jornadas`, `personas.jornada_id` y `corrida_rutas.sentido/hora`; `7` añade `tipos_bus.disponibles`. Al arrancar
 (`preparar_base`, también desde `scripts/crear_admin.py`):
 
 - base nueva: se crean las tablas y se sella con la última versión;

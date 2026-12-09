@@ -18,6 +18,8 @@ export interface Resumen {
   /** Solo con jornadas o regreso. Las horas extra son lo que pasa de las horas normales; no incluyen recargo de tarifa. */
   costo_ida?: number; costo_regreso?: number; personas_hora_extra?: number; horas_extra_personas?: number;
   costo_regreso_hora_extra?: number; personas_sin_jornada?: number;
+  /** Uso de la flota por tipo de bus: `usados` a la vez (el mayor de un grupo) frente a `disponibles` (null = sin límite). */
+  flota?: { tipo: string; disponibles: number | null; usados: number; excedidos: number }[];
 }
 export interface RutaSimulada {
   ruta_simulada: number; finca_id: number; finca_nombre?: string | null; paraderos: Parada[]; personas: number; km: number;

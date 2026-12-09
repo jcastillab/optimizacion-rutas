@@ -14,7 +14,8 @@ USAN_LAS_REALES = {"test_las_migraciones_registradas_son_consecutivas_desde_la_v
                    "test_migracion_3_agrega_geometria_a_las_rutas_conservando_las_filas",
                    "test_migracion_4_crea_escenarios_y_corridas_escenario_id_conservando_corridas",
                    "test_migracion_5_agrega_fincas_a_las_rutas_conservando_las_filas",
-                   "test_migracion_6_agrega_jornadas_y_columnas_conservando_las_filas"}
+                   "test_migracion_6_agrega_jornadas_y_columnas_conservando_las_filas",
+                   "test_migracion_7_agrega_disponibles_a_los_tipos_de_bus_conservando_las_filas"}
 
 
 @pytest.fixture(autouse=True)
@@ -292,3 +293,19 @@ def test_migracion_6_agrega_jornadas_y_columnas_conservando_las_filas(tmp_path, 
     with e.connect() as con:
         assert con.exec_driver_sql("SELECT identificacion, jornada_id FROM personas").one() == ("1", None)
         assert con.exec_driver_sql("SELECT personas, sentido, hora FROM corrida_rutas").one() == (5, None, None)
+
+
+@pytest.mark.parametrize("sellada", [0, 6], ids=["sin_version", "version_6"])
+def test_migracion_7_agrega_disponibles_a_los_tipos_de_bus_conservando_las_filas(tmp_path, sellada):
+    e = _engine(tmp_path)
+    Base.metadata.create_all(e)
+    with e.connect() as con:
+        con.exec_driver_sql("ALTER TABLE tipos_bus DROP COLUMN disponibles")
+        con.exec_driver_sql("INSERT INTO tipos_bus (tipo, capacidad, costo, activo) VALUES ('BUS', 40, 458000.0, 1)")
+        con.commit()
+    mig._fijar_version(e, sellada)
+    preparar_base(e)
+    assert _version(e) == version_esperada() >= 7
+    assert "disponibles" in _columnas(e, "tipos_bus")
+    with e.connect() as con:
+        assert con.exec_driver_sql("SELECT tipo, capacidad, disponibles FROM tipos_bus").one() == ("BUS", 40, None)

@@ -78,6 +78,8 @@ class TipoBus(Base):
     capacidad: Mapped[int]
     costo: Mapped[float]
     activo: Mapped[bool] = mapped_column(default=True)
+    # Buses de este tipo que el proveedor puede dar a la vez; None = sin límite.
+    disponibles: Mapped[int | None] = mapped_column(default=None)
 
 
 class Escenario(Base):

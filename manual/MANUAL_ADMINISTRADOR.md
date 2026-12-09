@@ -174,7 +174,7 @@ Menús **Personas**, **Paraderos**, **Fincas** y **Tipos de bus**. En todos: **N
 | Personas | identificación, nombre, paradero, finca, activo | identificación única; la finca debe existir |
 | Paraderos | nombre, latitud, longitud, activo | latitud -90 a 90, longitud -180 a 180; no se borra si tiene personas |
 | Fincas | nombre, código nivel2, latitud, longitud, activo | nombre único; no se borra si tiene personas |
-| Tipos de bus | **Tipo**, **Capacidad (mayor a 0)**, **Costo (0 o más)**, activo | tipo único |
+| Tipos de bus | **Tipo**, **Capacidad (mayor a 0)**, **Costo (0 o más)**, **Buses disponibles a la vez** (vacío = sin límite), activo | tipo único |
 
 > 💡 **Tip:** si algo tiene registros asociados, **desactívalo** (quita **Activo**) en vez de borrarlo. El simulador usa solo registros activos.
 

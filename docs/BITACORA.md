@@ -22,6 +22,33 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-026 · 2026-12-09 · Límite de flota por tipo de bus
+- **Tipo:** mejora
+- **Requerimiento / tarea:** revisión del proyecto: el simulador suponía buses ilimitados y pedía 24 buses de 40 plazas cuando hoy hay 3.
+- **Qué se hizo:**
+  1. `tipos_bus.disponibles` (migración v7; `NULL` = sin límite), editable en la API y en la pantalla Tipos de bus.
+  2. `app/services/flota.py`: `asignar` da a cada ruta un tipo y cantidad de buses con un problema exacto (HiGHS) al menor costo sin pasar
+     de lo disponible; si no alcanza, minimiza el excedente (penalización por encima de cualquier ahorro) y la corrida termina igual.
+     `uso_flota` reporta por tipo los buses usados a la vez (el mayor de un grupo hora+sentido), los disponibles y los que faltan.
+  3. `simular(..., flota=)` arma las rutas como siempre y luego asigna los buses; `simular_por_jornada` y `simulacion.calcular` lo pasan.
+  4. `resumen.flota` y una advertencia «faltan N bus(es) de TIPO»; el front muestra la tabla de flota.
+- **Por qué:** sin límite la cifra de costo no se puede ejecutar. Descartado: fallar cuando la flota no alcanza (no dice cuánto falta);
+  rediseñar las rutas con el límite dentro de la construcción (el límite se aplica sobre rutas ya armadas: puede haber una solución mejor
+  con otros paraderos, queda como mejora); reutilizar un bus entre ida y regreso o entre horas cercanas (cada grupo cuenta aparte, y entre
+  grupos se reutiliza sin chequear que el tiempo alcance).
+- **Archivos tocados:** `app/services/{flota,simulador_rutas,jornadas,simulacion}.py`, `app/db/{modelos,migraciones}.py`,
+  `app/schemas/recursos.py`, frontend (`tipos-bus.ts`, `corrida-resultado.ts`, `models.ts`), `tests/{test_flota,test_migraciones}.py`,
+  `tests/web/test_flota_api.py`, contrato y manual del administrador.
+- **Impacto:** esquema v6 → v7 (copia previa automática); contrato: `disponibles` y `resumen.flota`; por defecto nada cambia (sin límites).
+- **Verificación:** pruebas nuevas (asignación sin límite, con límite, costo mínimo, flota insuficiente, uso por grupo, simulador, migración v7
+  desde v0 y v6 con datos, API), `ruff`, `ng test`/`ng build`. Datos reales (973 personas): sin límite 27 buses / 12,00 M (24 de 40 plazas);
+  con la flota actual (3 de 40, 9 de 25, 6 de 19 = 459 asientos) 33 buses / 13,54 M y faltan 15 buses de 40 plazas; agrupando fincas 32 buses /
+  13,16 M. La flota de 18 buses de la red actual no alcanza para 973 personas en un viaje: o hay más buses de los que muestran las 18 filas
+  de tarifa o cada bus hace varios viajes.
+- **Pendiente:** el límite real de flota (dato del proveedor); modelar viajes múltiples por bus; que el límite entre en la construcción de rutas.
+- **Horas:** estimadas 5 · reales ~2.
+- **Commit:** pendiente
+
 ### BIT-025 · 2026-12-09 · Laboratorio: página Angular y manual para personas
 - **Tipo:** mejora
 - **Requerimiento / tarea:** parte frontend y documentación del laboratorio de simulación (BIT-023), que no tenían entrada propia.
@@ -148,7 +175,7 @@ escribe en el mismo commit que el cambio.
   fuera (Suba, La Punta y ~18 nombres); el límite de flota (la simulación pide 24 buses de 40 plazas y hoy hay 3); el front aún no
   muestra cuántas personas son recuperadas.
 - **Horas:** estimadas 4 · reales ~2.
-- **Commit:** pendiente
+- **Commit:** 81ce1d1 (incluido en el commit del laboratorio)
 
 ### BIT-021 · 2026-12-09 · Tiempo de parada y claridad de la velocidad en modo carretera
 - **Tipo:** corrección
@@ -175,7 +202,7 @@ escribe en el mismo commit que el cambio.
 - **Pendiente:** el valor real de la parada y el factor de tiempo (medir una ruta real con reloj o GPS); ocultar la velocidad según el
   modo cuando la API lo exponga.
 - **Horas:** estimadas 3 · reales ~1,5.
-- **Commit:** pendiente
+- **Commit:** 81ce1d1 (incluido en el commit del laboratorio)
 
 ### BIT-020 · 2026-12-09 · Equipo de agentes del proyecto y protocolo matemático
 - **Tipo:** docs

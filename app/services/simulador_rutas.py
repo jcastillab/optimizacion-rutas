@@ -387,6 +387,7 @@ def simular(
     destinos: dict[int, tuple[float, float]],
     metodo: str = "heuristica",
     clusters: list[list[int]] | None = None,
+    flota: dict[str, int] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Rutas simuladas y paraderos sin servicio, por finca (``cod_nivel2``) de ``destinos``.
 
@@ -399,7 +400,8 @@ def simular(
     separado con ``metodo`` y luego se fusionan rutas de fincas distintas del mismo grupo mientras baje el
     costo y ninguna persona pase del tiempo máximo (de su paradero a su finca); así el costo nunca sube
     frente a rutas separadas y un cluster de una sola finca da el mismo resultado que sin clusters.
-    Sin ``clusters`` cada finca va sola. Columnas extra: ``finca_ids`` (fincas en orden de descarga) y
+    Sin ``clusters`` cada finca va sola. ``flota`` (``{tipo: buses disponibles}``, ver ``flota.py``) limita cuántos
+    buses de cada tipo puede usar este conjunto de rutas; sin ella la flota es ilimitada. Columnas extra: ``finca_ids`` (fincas en orden de descarga) y
     ``personas_por_finca`` (``finca:personas``); ``finca`` es la finca con más personas de la ruta y
     ``minutos_max`` el mayor tiempo de viaje de una persona.
     """
@@ -415,7 +417,8 @@ def simular(
     grupos = [[c for c in g if c in destinos] for g in (clusters or [[c] for c in destinos])]
     grupos += [[c] for c in destinos if not any(c in g for g in grupos)]
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
-    filas, sin = [], []
+    todas: list[RutaCluster] = []
+    sin = []
     for grupo in filter(None, grupos):
         rutas: list[RutaCluster] = []
         for cod in grupo:
@@ -427,12 +430,19 @@ def simular(
         if len(grupo) > 1:
             d_grupo = dem[dem["cod_nivel2"].isin(grupo)].drop_duplicates("parada_id")
             rutas = _Fusionador(d_grupo, destinos, velocidad_kmh, tiempo_max_min, buses).fusionar(rutas)
-        filas += [_fila(len(filas) + i, r, coords, destinos, buses, m) for i, r in enumerate(rutas, start=1)]
+        todas += rutas
+    if flota:
+        from app.services.flota import asignar
+
+        elegidos = asignar([r.personas for r in todas], buses, flota)
+    else:
+        elegidos = [elegir_bus(r.personas, buses) for r in todas]
+    filas = [_fila(i, r, coords, destinos, e, m) for i, (r, e) in enumerate(zip(todas, elegidos), start=1)]
     return pd.DataFrame(filas), pd.DataFrame(sin, columns=["finca", "parada_id", "personas"])
 
 
-def _fila(numero: int, r: RutaCluster, coords, destinos, buses, m) -> dict:
-    bus, n, costo = elegir_bus(r.personas, buses)
+def _fila(numero: int, r: RutaCluster, coords, destinos, eleccion: tuple[Bus, int, float], m) -> dict:
+    bus, n, costo = eleccion
     puntos = [coords[p] for p in r.paraderos] + [destinos[f] for f in r.fincas]
     # km y minutos reales del recorrido (en carretera, la longitud del optimizador son minutos × velocidad)
     km, minutos = m.recorrido(puntos)

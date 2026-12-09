@@ -45,6 +45,17 @@ import { MapaRuta } from './mapa-ruta';
           <div><dt>Cobertura</dt><dd>{{ c.resumen.cobertura_pct | number: '1.1-1' }} %</dd></div>
         </dl>
       }
+      @if ((c.resumen.flota ?? []).length) {
+        <h3>Flota</h3>
+        <table aria-label="Uso de la flota por tipo de bus">
+          <thead><tr><th>Tipo</th><th>Buses usados a la vez</th><th>Disponibles</th><th>Faltan</th></tr></thead>
+          <tbody>
+            @for (f of c.resumen.flota; track f.tipo) {
+              <tr><td>{{ f.tipo }}</td><td>{{ f.usados }}</td><td>{{ f.disponibles ?? 'sin límite' }}</td><td>{{ f.excedidos || '—' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      }
       @if (c.resumen.costo_ida != null) {
         <h3>Ida, regreso y horas extra</h3>
         <dl class="kpis" aria-label="Indicadores de jornadas y regreso">

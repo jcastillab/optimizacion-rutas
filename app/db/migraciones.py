@@ -121,6 +121,13 @@ def _v6(con: Connection) -> None:
             con.exec_driver_sql(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
 
 
+def _v7(con: Connection) -> None:
+    """Límite de flota: tipos_bus.disponibles (NULL = sin límite). Idempotente."""
+    columnas = [f[1] for f in con.exec_driver_sql("PRAGMA table_info(tipos_bus)").fetchall()]
+    if "disponibles" not in columnas:
+        con.exec_driver_sql("ALTER TABLE tipos_bus ADD COLUMN disponibles INTEGER")
+
+
 MIGRACIONES: list[Migracion] = [
     Migracion(2, "tabla trabajos (simulación en segundo plano)", _v2),
     Migracion(3, "corrida_rutas.geometria (recorrido por calles)", _v3, agrega=("corrida_rutas.geometria",)),
@@ -128,6 +135,7 @@ MIGRACIONES: list[Migracion] = [
     Migracion(5, "corrida_rutas.fincas (rutas de varias fincas)", _v5, agrega=("corrida_rutas.fincas",)),
     Migracion(6, "jornadas, personas.jornada_id y sentido/hora de las rutas", _v6,
               agrega=("personas.jornada_id", "corrida_rutas.sentido", "corrida_rutas.hora")),
+    Migracion(7, "tipos_bus.disponibles (límite de flota)", _v7, agrega=("tipos_bus.disponibles",)),
 ]
 
 

@@ -76,6 +76,7 @@ def simular_por_jornada(
     usar_jornadas: bool = False,
     clusters: list[list[int]] | None = None,
     metodo: str = "heuristica",
+    flota: dict[str, int] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Como ``simular``, por grupo de hora y por sentido. ``empleados`` trae además ``jornada_id`` (puede faltar).
 
@@ -94,7 +95,7 @@ def simular_por_jornada(
             destinos_g = {c: destinos[c] for c in sorted(set(sub["cod_nivel2"])) if c in destinos}
             if not destinos_g:
                 continue
-            rutas, sin = simular(sub, paradas, tarifas, velocidad_kmh, tiempo_max_min, destinos_g, metodo, clusters)
+            rutas, sin = simular(sub, paradas, tarifas, velocidad_kmh, tiempo_max_min, destinos_g, metodo, clusters, flota)
             if len(rutas):
                 rutas = rutas.assign(sentido=s, hora=hora)
                 if s == "regreso":  # sale de la finca y deja gente: la ida al revés

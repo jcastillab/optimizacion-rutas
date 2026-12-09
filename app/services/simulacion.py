@@ -28,6 +28,7 @@ from app.repository import corridas as repo
 from app.services import escenarios as esc
 from app.services.clusters import agrupar_fincas as agrupar
 from app.services.distancia import metrica
+from app.services.flota import uso_flota
 from app.services.jornadas import horas_extra, simular_por_jornada
 
 ADVERTENCIAS_FIJAS = [
@@ -130,8 +131,9 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         clusters = agrupar(destinos, settings.cluster_radio_km, settings.cluster_max_fincas)
     horarios = {j.id: (j.hora_entrada, j.hora_salida) for j in db.scalars(select(Jornada))}
     por_jornada = jornadas or sentido != "ida"  # 2.4: la ida de siempre no mira jornadas
+    flota = {b.tipo: b.disponibles for b in buses if b.disponibles is not None}
     rutas, sin = simular_por_jornada(empleados, paradas, tarifas, velocidad, tiempo, destinos, horarios, sentido,
-                                     jornadas, clusters)
+                                     jornadas, clusters, flota=flota)
 
     def snap(i: int) -> dict:
         return {"id": i, "nombre": paraderos[i].nombre, "lat": paraderos[i].lat, "lon": paraderos[i].lon}
@@ -232,6 +234,12 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
         "advertencias": advertencias,
         **({"personas_sinteticas": sinteticas} if escenario is not None else {}),
     }
+    resumen["flota"] = uso_flota(filas, flota)
+    faltan = [u for u in resumen["flota"] if u["excedidos"]]
+    if faltan:
+        resumen["advertencias"].append(
+            "La flota disponible no alcanza: faltan " + ", ".join(f"{u['excedidos']} bus(es) de {u['tipo']}" for u in faltan)
+            + " (la corrida los usa igual, con el menor excedente posible).")
     if por_jornada:
         resumen.update(_indicadores_jornada(filas, empleados, horarios))
     parametros_corrida = {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo,
