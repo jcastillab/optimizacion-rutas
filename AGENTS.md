@@ -214,3 +214,15 @@ cd frontend; npm install; npm run build; cd ..
 Con el plugin `equipo`: `/desarrollar <tarea>` (tests primero, revisión,
 commit), `/documentar` para manuales, `/revisar-rigor-matematico` para
 auditar. Commits semánticos en español.
+
+Equipo de agentes del proyecto (`.claude/agents/`, versionado):
+
+- `optimizador-rutas`: cambios en orden de paradas, distancia, simulador, jornadas y clusters; mide contra el baseline.
+- `rigor-numerico`: auditoría contra `docs/PROTOCOLO_MATEMATICO.md` (solo lee).
+- `escritor-tests`: pruebas pytest antes de implementar (fallan por la razón correcta).
+- `backend-fastapi`: API, migraciones y auditoría según `docs/CONTRATO_API.md`.
+- `frontend-angular`: `frontend/` según el contrato.
+- `auditor-datos`: privacidad, versionado y seguridad de la app (solo lee).
+
+Protocolo matemático del proyecto: `docs/PROTOCOLO_MATEMATICO.md`. Es la aplicación de
+`equipo:protocolo-matematico` a este repositorio; las reglas de oro de arriba mandan sobre él.

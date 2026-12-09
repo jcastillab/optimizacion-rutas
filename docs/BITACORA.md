@@ -22,6 +22,21 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-020 · 2026-12-09 · Equipo de agentes del proyecto y protocolo matemático
+- **Tipo:** docs
+- **Requerimiento / tarea:** montar el equipo de agentes (plugin `equipo`) para este proyecto y el protocolo de rigor matemático, a partir del grafo de conocimiento y la checklist compartida.
+- **Qué se hizo:**
+  1. `docs/PROTOCOLO_MATEMATICO.md`: la checklist `equipo:protocolo-matematico` (sección optimización combinatoria) aplicada a este repositorio: qué componentes optimizan qué métrica, las seis verificaciones con sus comandos y config, el mínimo de tests y los límites de datos que acompañan cualquier cifra.
+  2. `.claude/agents/` (versionado): `optimizador-rutas`, `rigor-numerico`, `escritor-tests`, `backend-fastapi`, `frontend-angular` y `auditor-datos`. Los de auditoría solo leen (`rigor-numerico`, `auditor-datos`); el resto escribe, sin commits.
+  3. `AGENTS.md`: sección "Cómo se trabaja aquí" lista el equipo y enlaza el protocolo. Las reglas de oro no cambian.
+- **Por qué:** el plugin `equipo` es de usuario y no conoce las reglas de este repositorio (baseline en minutos, distancia solo en `distancia.py`, migraciones, datos no versionados). Los agentes de proyecto las llevan en su prompt. Alternativas descartadas: usar los agentes genéricos del plugin sin cambios (no sabrían las reglas 1-9) y meter el protocolo solo en `AGENTS.md` (sería demasiado largo para leerlo en cada sesión).
+- **Archivos tocados:** `docs/PROTOCOLO_MATEMATICO.md` (nuevo), `.claude/agents/*.md` (6 nuevos), `AGENTS.md` (sección de equipo), `docs/BITACORA.md`.
+- **Impacto:** ninguno en código, datos, API ni esquema. Los agentes nuevos quedan disponibles al abrir una sesión del proyecto.
+- **Verificación:** las claves de config citadas (`milp_tiempo_limite_s`, `tiempo_max_viaje_min`, `tolerancia_gap_pct`) y los nombres de tests existen en el repositorio; `.gitignore` cubre `datos/`, `data/`, `logs/` y `venv/`. No se corrieron pruebas porque no hay cambios de código.
+- **Horas:** estimadas 2 · reales ~1.
+- **Pendientes / riesgos:** los agentes no se han probado en una tarea real; falta decidir si se añade un agente de documentación (`manual/`) y si `/desarrollar` debe llamar a `optimizador-rutas` en vez de `equipo:desarrollar` para cambios de ruteo.
+- **Commit:** pendiente (sin commit, según lo pedido).
+
 ### BIT-019 · 2026-12-07 · Jornadas, horas extra y regreso del personal (2.4)
 - **Tipo:** mejora
 - **Requerimiento / tarea:** 2.4 del plan: considerar horas extras y diferencias de jornada para el regreso del personal.
