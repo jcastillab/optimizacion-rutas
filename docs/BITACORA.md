@@ -47,7 +47,7 @@ escribe en el mismo commit que el cambio.
   de tarifa o cada bus hace varios viajes.
 - **Pendiente:** el límite real de flota (dato del proveedor); modelar viajes múltiples por bus; que el límite entre en la construcción de rutas.
 - **Horas:** estimadas 5 · reales ~2.
-- **Commit:** pendiente
+- **Commit:** 8ab5567
 
 ### BIT-025 · 2026-12-09 · Laboratorio: página Angular y manual para personas
 - **Tipo:** mejora
