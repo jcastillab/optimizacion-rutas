@@ -55,7 +55,7 @@ escribe en el mismo commit que el cambio.
 - **Pendientes / riesgos:** la jornada es la más frecuente de una sola semana (14-18 de septiembre) y 31 personas no tienen jornada (forman su
   propio grupo y suben el costo); la espera máxima no mide cuánto espera cada persona; reutilizar un bus entre ida y regreso queda fuera;
   qué mide la tarifa (viaje, día o mes) y el recargo por hora extra siguen sin respuesta; `ambos` no se compara con la red actual.
-- **Commit:** pendiente.
+- **Commit:** `14af078`
 
 ### BIT-018 · 2026-12-07 · Clusters de fincas y rutas de varias fincas (2.2)
 - **Tipo:** mejora
@@ -84,7 +84,7 @@ escribe en el mismo commit que el cambio.
 - **Pendientes / riesgos:** fusionar con reubicación de paraderos entre fincas; rutas de más de 12 paraderos no se fusionan;
   modo MILP multi-finca; otras fincas del KML no tienen personas, así que solo YARUMO y sus sectores se benefician hoy.
   Los minutos máximos suben (acercándose al tope): es el costo de compartir bus. El ahorro compara contra simulación por finca, no contra la red actual.
-- **Commit:** pendiente.
+- **Commit:** `1a97cff`
 
 ### BIT-017 · 2026-12-07 · Revisión del simulador y del orden: minutos, orden exacto por ruta y variante con tiempo de viaje
 - **Tipo:** mejora + corrección
@@ -126,7 +126,7 @@ escribe en el mismo commit que el cambio.
   4. λ es una decisión de negocio (valor de un minuto de trabajador): sin dato, el valor por defecto es 0. No se expone en la API.
   5. Cambio de criterio del orden: en carretera los km de cada ruta pueden subir levemente (+0,8 km en LABORAL) a cambio de minutos.
   6. Pendiente de verificación: el MILP con λ > 0 no se barrió.
-- **Commit:** pendiente.
+- **Commit:** `35b6623`
 
 ### BIT-016 · 2026-12-07 · Escenarios de personal alto y bajo (2.3)
 - **Tipo:** mejora
@@ -156,7 +156,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas 28 · reales ~6.
 - **Pendientes / riesgos:** modo `lista` diferido; la red escalada es una aproximación (un bus por fila); si una ruta
   tiene varias filas REGULAR cada una cuenta las personas de la ruta; sin probar en el navegador con datos reales.
-- **Commit:** pendiente.
+- **Commit:** `fb0221c`
 
 ### BIT-015 · 2026-12-07 · Orden de paradas para calles: Or-opt, 2-opt con inicio libre y varios inicios
 - **Tipo:** mejora (algoritmo)
@@ -192,7 +192,7 @@ escribe en el mismo commit que el cambio.
 - **Pendientes / riesgos:** (1) no se puede probar contra el óptimo en rutas de más de 12 paradas (hay hasta
   44): solo se sabe que más inicios mejoran apenas (0,02 %), lo que sugiere que está cerca pero no lo prueba;
   una cota inferior (árbol de expansión mínima) lo acotaría. (2) El orden usa km promedio de ambos sentidos.
-- **Commit:** pendiente.
+- **Commit:** `50796d0`
 
 ### BIT-014 · 2026-12-07 · Distancia por carretera con motor propio (Valhalla) en el optimizador y el mapa
 - **Tipo:** mejora (algoritmo, datos, esquema, API, frontend)
@@ -250,7 +250,7 @@ escribe en el mismo commit que el cambio.
   faltantes: un paradero sin calle cercana (radio 300 m) queda inalcanzable y sale «sin servicio»; (4) sin
   tráfico ni hora pico; (5) sentidos únicos promediados; (6) `data/valhalla/` pesa ~450 MB y hay que
   reconstruirlo para actualizar calles; (7) `data/app.db` no se tocó en este cambio.
-- **Commit:** pendiente.
+- **Commit:** `1cb3a78`
 
 ### BIT-013 · 2026-12-07 · Mapa de rutas con fondo de terreno (Leaflet + teselas gratuitas)
 - **Tipo:** mejora (frontend + seguridad)
@@ -280,7 +280,7 @@ escribe en el mismo commit que el cambio.
   Esri exige mostrar la atribución, que Leaflet ya muestra. (2) Las teselas se piden a terceros: les revelan
   qué zona se mira, no datos de personas. (3) El mapa estático `data/mapa_rutas.html` (build_map) sigue sin
   fondo; se puede dar el mismo tratamiento si se quiere. (4) Zoom máximo del terreno: 17.
-- **Commit:** pendiente.
+- **Commit:** `796f6c8`
 
 ### BIT-012 · 2026-12-07 · `iniciar.bat`: arranque de un clic con recarga
 - **Tipo:** mejora (herramienta de uso diario)
@@ -303,7 +303,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas — · reales ~0,5
 - **Pendientes / riesgos:** con `--recargar` el servidor se reinicia al guardar `app/`; un trabajo de
   simulación en curso queda como interrumpido (BIT-011). Para uso sin desarrollo, `iniciar_app.py` sin opciones.
-- **Commit:** pendiente.
+- **Commit:** `796f6c8`
 
 ### BIT-011 · 2026-12-07 · Simulación en segundo plano con estado (C9b)
 - **Tipo:** mejora (API, esquema, frontend)
@@ -345,7 +345,7 @@ escribe en el mismo commit que el cambio.
   seguiría valiendo (se decide en la base) pero un reinicio de uno marcaría como interrumpidos los trabajos
   de todos; hoy se corre con un solo proceso. No hay cancelación ni progreso porcentual. No se probó en el
   navegador contra datos reales (solo pruebas automáticas).
-- **Commit:** pendiente.
+- **Commit:** `796f6c8`
 
 ### BIT-010 · 2026-12-07 · Descompresión de `datos.zip`, organización de `datos/` y `data/` y verificación con datos reales
 - **Tipo:** datos (organización) + corrección
@@ -377,7 +377,7 @@ escribe en el mismo commit que el cambio.
   cobertura de AGENTS.md («72 filas») contradice `data/cobertura/` (764 personas) y se corrige al integrar.
   El reporte indexa por nombre de ruta: si un nombre existiera en LABORAL y FESTIVO, una variante se ocultaría
   (no ocurre con los datos actuales).
-- **Commit:** pendiente.
+- **Commit:** `a2af4c8`
 
 ### BIT-009 · 2026-12-07 · Revisión de `datos.zip` y protección de datos personales
 - **Tipo:** datos (análisis) + infraestructura
@@ -416,7 +416,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas — · reales ~1
 - **Pendientes / riesgos:** ver las preguntas abiertas del plan; falta decidir si se descomprime en
   `datos/` y `data/` del proyecto y qué hacer con las 764 personas con paraderos resueltos por nombre.
-- **Commit:** pendiente.
+- **Commit:** `a2af4c8`
 
 ### BIT-008 · 2026-12-07 · Limpieza del proyecto: código muerto, dependencias, scripts y documentos
 - **Tipo:** refactor / limpieza
@@ -463,7 +463,7 @@ escribe en el mismo commit que el cambio.
 - **Pendientes / riesgos:** las ramas quedan sin unir (decisión del usuario). `run_etl.py`, `build_map.py`
   y `cruce_fincas.py` no aceptan `--help`. Correr ETL, mapas y baseline en un equipo con `datos/` antes
   de dar la limpieza por validada.
-- **Commit:** pendiente.
+- **Commit:** `a2af4c8`
 
 ### BIT-007 · 2026-12-07 · Sistema de migraciones de esquema (C1) y arreglo de `crear_admin`
 - **Tipo:** infraestructura (+ corrección)
@@ -506,7 +506,7 @@ escribe en el mismo commit que el cambio.
   dos procesos arrancando de verdad a la vez; la concurrencia se prueba solo simulando que otro
   proceso ya migró. Para otro motor distinto de SQLite solo hay `create_all`. Las copias `.bak` no se
   borran solas.
-- **Commit:** pendiente.
+- **Commit:** `b87cf21`
 
 ### BIT-006 · 2026-12-07 · Clarke-Wright: memorizar km y costo por ruta (C9a)
 - **Tipo:** mejora (rendimiento)
@@ -535,7 +535,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas 5 · reales ~1,5
 - **Pendientes / riesgos:** el voraz y el MILP no se tocaron. `ruff` marca 2 RUF007 en este archivo
   (`zip` → `pairwise`) que ya existían. La ejecución en segundo plano (C9b) sigue pendiente.
-- **Commit:** pendiente.
+- **Commit:** `21cac0b`
 
 ### BIT-005 · 2026-12-07 · Contrato y modelos del frontend alineados con el código (C7)
 - **Tipo:** docs
@@ -564,7 +564,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas 3 · reales ~1
 - **Pendientes / riesgos:** nuevo hallazgo C11 (mapa con
   coordenadas nulas en corridas viejas; pantalla «sin servicio» muestra `#id` en vez del nombre).
-- **Commit:** pendiente.
+- **Commit:** `b9927d3`
 
 ### BIT-004 · 2026-12-07 · MILP: parámetros desde config (C2) y diagnóstico sin estado global (C6)
 - **Tipo:** corrección
@@ -598,7 +598,7 @@ escribe en el mismo commit que el cambio.
   `pairwise`, F841/F401 en `build_tables.py` y `tests/test_simulador_rutas.py`); no se tocaron para no
   mezclar limpieza con corrección. Queda `max_desvio_metros` sin usar (2.1). Resultados del MILP con
   datos reales no re-medidos (sin `datos/`).
-- **Commit:** pendiente.
+- **Commit:** `63f6f07`
 
 ### BIT-003 · 2026-12-07 · Entorno de desarrollo local y línea base de tests
 - **Tipo:** infraestructura
@@ -642,7 +642,7 @@ escribe en el mismo commit que el cambio.
   en el código; `pytest -q`: 273 pasan, 12 omitidos (faltan `datos/` y `data/processed`, ver BIT-003).
 - **Horas:** estimadas 2 · reales ~0,5
 - **Pendientes / riesgos:** la deuda `milp_*`/`max_desvio_metros` se resuelve en C2 y 2.1.
-- **Commit:** ver historial de la rama `fix/fase0-correcciones`.
+- **Commit:** `63f6f07`
 
 ### BIT-001 · 2026-12-07 · Política de bitácora y plan priorizado
 - **Tipo:** docs
@@ -658,7 +658,7 @@ escribe en el mismo commit que el cambio.
 - **Horas:** estimadas 1 · reales 1
 - **Pendientes / riesgos:** las horas son estimaciones sin datos reales del equipo; se recalibran
   con el campo «reales» de cada entrada.
-- **Commit:** pendiente (no se ha hecho commit).
+- **Commit:** `c75f3e5`
 
 ### BIT-000 · 2026-12-04 · Revisión del proyecto y plan inicial
 - **Tipo:** docs
@@ -671,4 +671,4 @@ escribe en el mismo commit que el cambio.
 - **Verificación:** los tests no se corrieron (el checkout no tenía `venv` ni `datos/`).
 - **Horas:** estimadas — · reales —
 - **Pendientes / riesgos:** ver sección «Preguntas abiertas» del plan.
-- **Commit:** pendiente.
+- **Commit:** `c75f3e5`
