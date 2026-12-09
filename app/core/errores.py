@@ -47,6 +47,12 @@ class DemasiadosIntentos(ErrorApi):
     status, codigo = 429, "DEMASIADOS_INTENTOS"
 
 
+class TiempoAgotado(ErrorApi):
+    """El cálculo superó su tope de tiempo (p. ej. laboratorio_tiempo_max_s): el cliente puede reducir y reintentar."""
+
+    status, codigo = 503, "TIEMPO_EXCEDIDO"
+
+
 _POR_STATUS = {
     401: ("NO_AUTENTICADO", "Debes iniciar sesión."),
     403: ("SIN_PERMISO", "No tienes permiso para esto."),

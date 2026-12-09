@@ -29,6 +29,8 @@ TABLA = [
     ("DELETE", "/api/corridas/{id}", None, 401, 403, 404),
     ("GET", "/api/escenarios/{id}/comparar", None, 401, 404, 404),
     ("GET", "/api/clusters", None, 401, 200, 200),
+    # laboratorio: cualquier sesión (lector y admin tienen el mismo acceso); sintético, no escribe
+    ("POST", "/api/laboratorio/ejecutar", {}, 401, 200, 200),
     ("GET", "/api/eventos", None, 401, 403, 200),
 ]
 for r in RECURSOS:

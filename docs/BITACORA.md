@@ -22,6 +22,161 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-025 · 2026-12-09 · Laboratorio: página Angular y manual para personas
+- **Tipo:** mejora
+- **Requerimiento / tarea:** parte frontend y documentación del laboratorio de simulación (BIT-023), que no tenían entrada propia.
+  Cierra en la práctica el pendiente 1 de BIT-024 (el front consume `tendencia`/`saltos` en lugar de `monotono`).
+- **Qué se hizo:**
+  1. `frontend/src/app/core/models.ts`: tipos `Lab*` del contrato (`LabParametros`, `LaboratorioRespuesta`, `LabBarrido` con
+     `tendencia` y `saltos`, etc.). Sin `monotono`.
+  2. `frontend/src/app/pages/laboratorio.ts`: página `Laboratorio` (controles con validación de rangos del contrato, barrido,
+     mapa esquemático en SVG, cuatro curvas, tablas de rutas, sin servicio, agrupamiento, fusión y propuesta, marcadas como
+     experimentales) y gráfica `LabGrafica`. Funciones puras exportadas para validar, parsear, describir la tendencia y dibujar.
+  3. `frontend/src/app/pages/laboratorio.spec.ts`: 13 pruebas de esas funciones y de la página (avisos del servidor tal cual,
+     tendencia sin generalizar, 422 con mensaje por campo, no envía si hay un campo fuera de rango, `costo_minuto_persona`
+     fuera del cuerpo).
+  4. `frontend/src/app/app.routes.ts` (ruta `laboratorio` bajo `sesionGuard`, sin `adminGuard`) y `frontend/src/app/app.ts`
+     (enlace de menú visible para todos los roles).
+  5. `manual/MANUAL_LABORATORIO.md` (nuevo): qué es, para qué sirve y no sirve, cada control con su rango, cómo leer cada
+     gráfica y tabla, advertencias (sintético, línea recta, buses de ejemplo, fusión y propuesta experimentales, barrido no
+     garantizado, caminata sin costo, costo por minuto-persona del servidor), mensajes literales y anexo técnico. Sin capturas:
+     los lugares están marcados como pendientes.
+- **Por qué:** la página y el manual son el único punto de entrada del laboratorio para personas; sin manual, la advertencia
+  de que es sintético y de línea recta solo estaba en el código y el contrato. Alternativas descartadas: añadir esta página a
+  BIT-024 (mezcla correcciones de backend ya auditadas con una pantalla nueva); generar una versión HTML del manual en esta
+  entrada (no se pidió; se deja para cuando lo pidan).
+- **Archivos tocados:** `frontend/src/app/core/models.ts`, `frontend/src/app/pages/laboratorio.ts` y `laboratorio.spec.ts`
+  (nuevos), `frontend/src/app/app.routes.ts`, `frontend/src/app/app.ts`, `manual/MANUAL_LABORATORIO.md` (nuevo).
+- **Impacto:** sin cambios de API, esquema, datos ni migración. El laboratorio es de solo lectura y no genera corridas ni eventos.
+  Un lector ve un menú nuevo «Laboratorio».
+- **Verificación:** comprobado que los mensajes literales del manual existen en `laboratorio.ts` y `app/services/laboratorio.py`
+  o en el router; que las claves de config citadas existen en `app/core/config.py`; que los archivos citados existen. La suite
+  de Angular de `laboratorio.spec.ts` no se corrió en esta entrada (pendiente de corrida antes del commit).
+- **Horas:** estimadas — · reales —
+- **Pendientes / riesgos:** (1) capturas del laboratorio (cuatro marcadas en el manual; piden levantar la app y `capturar.py` solo
+  si lo pide la persona). (2) `DEFECTOS` y `RANGOS` en `laboratorio.ts` están copiados a mano del contrato: si cambian en
+  `config.py`, la página no se entera; el comentario dice que vienen de config y no es cierto. (3) La leyenda del mapa no
+  describe el paradero gris («sin ruta asignada»). (4) El separador decimal del barrido es punto mientras la salida usa coma;
+  puede confundir. (5) Al cambiar un control se corta la petición en la página, pero el servidor sigue calculando hasta
+  terminar la etapa (el hilo queda ocupado; ver contrato). (6) El veredicto de la fusión afirma «bajó el costo» para una sola
+  corrida; la nota fija lo matiza, pero conviene revisarlo cuando haya más ejemplos. (7) Al hacer commit de esta entrada,
+  marcar como resuelto el pendiente 1 de BIT-024.
+- **Commit:** pendiente (sin commit en este turno).
+
+### BIT-024 · 2026-12-09 · Laboratorio: correcciones de las auditorías de rigor y privacidad
+- **Tipo:** corrección
+- **Requerimiento / tarea:** hallazgos A-G de las auditorías de rigor y privacidad sobre el laboratorio (BIT-023).
+- **Qué se hizo:**
+  - A. Si `costo_minuto_persona` de la config es distinto de 0, `avisos` añade dos textos: que el laboratorio lo aplica
+    tal cual, y que las cifras de costo suman solo buses (el término de minutos guía la elección de rutas pero no aparece
+    en el costo reportado: `simulador_rutas._fila` informa solo `elegir_bus`). No se muta `settings`.
+  - B. `barrido.monotono` se retira. Sustituido por `tendencia` (`baja`/`sube`/`mixta`/`constante`) sobre los valores
+    ordenados ascendentes, con tolerancia `laboratorio_tolerancia_costo_cop`, y `saltos[]` (pares donde el costo sube,
+    con `subida`). Motivo: `monotono` era `false` en el caso normal para velocidad, tiempo y radio, así que no decía nada.
+    Alternativa descartada: mantener `monotono` con otro nombre; el significado nuevo describe los valores calculados sin
+    prometer monotonía.
+  - C. Contrato: costo_despues puede variar por la heurística; la caminata no suma costo. Código sin cambios de cálculo
+    (solo docstring).
+  - D. El router convierte `ValueError` en 422 `VALIDACION` con mensaje genérico y `detalle` nulo; la traza va al log
+    (`exc_info`). Efecto secundario: un `ValueError` por fallo interno también llega como 422 (queda en el log).
+  - E. `laboratorio_zona_centro` pasa de (4.80, -74.20) a (0.0, 0.0), punto neutro en el mar, con motivo en config.
+  - F. Contrato y config: el tope de 20 s se comprueba entre etapas, no interrumpe una llamada en curso. Sin cambio de
+    mecanismo.
+  - G. Contrato y docstring: la cota (1 − 1/e) del greedy no está garantizada; la prueba la comprueba en una semilla fija
+    (renombrada `test_greedy_en_semilla_fija_...`).
+- **Por qué:** cada hallazgo cambiaba lo que el usuario lee sin avisar (resultados con costo por minuto, una bandera
+  engañosa, cifras de cobertura o costo presentadas como garantías, un centro de escenario sobre la operación real).
+- **Archivos tocados:** `app/services/laboratorio.py` (avisos, `_tendencia`, `_barrer`, docstrings de fusión y cobertura),
+  `app/schemas/laboratorio.py` (`SaltoOut`, `BarridoOut.tendencia/saltos`), `app/api/routers/laboratorio.py` (ValueError ->
+  422), `app/core/config.py` (zona neutra, tolerancia, comentario del tope), `docs/CONTRATO_API.md` (sección laboratorio),
+  `tests/test_laboratorio.py`, `tests/web/test_laboratorio_limites.py` (pruebas de tendencia, saltos, aviso de costo,
+  422 sin detalle, cota en semilla fija).
+- **Impacto:** contrato del laboratorio cambia (`monotono` fuera; `tendencia` y `saltos` dentro): **rompe el frontend**
+  actual (`frontend/src/app/core/models.ts` y `frontend/src/app/pages/laboratorio.ts` aún usan `monotono`; los actualiza el
+  agente de frontend). Sin datos, sin esquema de base, sin migración; no escribe nada.
+- **Verificación:** `pytest -q tests/test_laboratorio.py tests/web/test_laboratorio.py tests/web/test_laboratorio_limites.py`
+  82 pasan; `pytest -q` completo 543 pasan.
+- **Horas:** estimadas 3 · reales 2
+- **Pendientes / riesgos:** (1) frontend debe consumir `tendencia`/`saltos` en lugar de `monotono`. (2) El costo por
+  minuto-persona no entra en las cifras de costo ni en `costo_total` del simulador (`simulador_rutas._fila`): decidir si el
+  simulador debe reportarlo; es ruteo y no se tocó. (3) El tope de tiempo no corta una llamada en curso; si hace falta un
+  corte duro, va en `app/services/trabajos.py` (proceso aparte), no en esta petición.
+- **Commit:** pendiente (sin commit en este turno).
+
+### BIT-023 · 2026-12-09 · Laboratorio de simulación: API (POST /api/laboratorio/ejecutar)
+- **Tipo:** mejora
+- **Requerimiento / tarea:** especificación del laboratorio (escenario sintético con semilla, curvas, barrido, agrupamiento, fusión y nuevos paraderos, experimentales), parte backend.
+- **Qué se hizo:**
+  1. Contrato: sección «Laboratorio de simulación» (cuerpo, rangos, respuesta por sección, errores 401/403/422/503/500, notas de datos sintéticos, línea recta y experimental).
+  2. `app/api/routers/laboratorio.py`: `POST /api/laboratorio/ejecutar` para cualquier sesión. Llama a `ejecutar_escenario` (módulo ya existente, sin cambios) y convierte `TiempoExcedido` en 503 `TIEMPO_EXCEDIDO`.
+  3. `app/schemas/laboratorio.py`: cuerpo con rangos de config y salida tipada por sección.
+  4. Config: claves `laboratorio_semilla_*`, `laboratorio_n_*_defecto`, `laboratorio_radio_*`, `laboratorio_k_nuevos_*` (límites y valores por defecto del cuerpo).
+  5. `app/core/errores.py`: `TiempoAgotado` (503, `TIEMPO_EXCEDIDO`).
+- **Por qué:** el contrato manda; el endpoint es síncrono por decisión de la especificación (tope de 20 s, sin guardar nada), no pasa por `trabajos.py`. Alternativa descartada: un trabajo en segundo plano, que exigiría consultar estado sin aportar nada, porque no se guarda corrida.
+- **Archivos tocados:** `docs/CONTRATO_API.md` (sección nueva), `app/core/config.py`, `app/core/errores.py`, `app/api/main.py` (registro del router), `app/api/routers/laboratorio.py` y `app/schemas/laboratorio.py` (nuevos), `tests/web/test_permisos.py` (fila de la nueva ruta en la tabla ruta × rol), `tests/web/test_laboratorio_limites.py` (nuevo: 503, rangos de barrido, NaN).
+- **Impacto:** API nueva; sin cambios de esquema ni migración; no escribe en `data/app.db`, no crea corridas ni eventos.
+- **Verificación:** `tests/web/test_laboratorio.py` 31/31; `test_laboratorio_limites.py` 8/8; `pytest -q` completo 529 pasan. Peor caso medido (60 paraderos, 400 personas, 4 fincas, agrupar y barrido de 12 valores): unos 6 s, bajo el tope de 20 s.
+- **Horas:** estimadas — · reales —
+- **Pendientes / riesgos:** frontend (`frontend/src/app/pages/laboratorio.ts`) y manual; `personas_por_finca` sale como texto `"finca:personas"` (decidido por el módulo, sin cambiar); el cómputo bloquea un hilo del servidor hasta 20 s; `costo_minuto_persona` fuera del laboratorio (según la corrección 2 de la especificación).
+- **Commit:** pendiente
+
+### BIT-022 · 2026-12-09 · Recuperar personas del maestro por municipio y nombre de paradero
+- **Tipo:** mejora (datos)
+- **Requerimiento / tarea:** revisión del proyecto: solo 415 de 1.160 personas (35,8 %) entraban al cálculo.
+- **Qué se hizo:**
+  1. ETL (`build_tables`): si la ruta del maestro no está en el catálogo (FACA2, MADRID4, ROSAL1...), se busca el paradero del mismo
+     nombre en el mismo municipio (`municipio_de_ruta`: primeras `cruce_municipio_letras`=4 letras de la ruta) entre las variantes LABORAL
+     con coordenada. Si el nombre tiene dos coordenadas distintas en el municipio es ambiguo y no se usa. `cruce_por_municipio` lo apaga.
+  2. `empleados.cruce` ('ruta' | 'municipio'): las tarifas solo cubren las rutas del catálogo. `costo_red_actual` y `red_actual_filas`
+     se calculan solo con las personas de cruce 'ruta' y se guarda `red_actual_personas`.
+  3. Simulación: si hay más personas simuladas que las cubiertas por la red actual, `diferencia_pct` es null con una advertencia
+     (antes habría comparado 6,6 M contra el costo de 2,4 veces más gente). El aviso del maestro se reescribió.
+  4. El reporte de reconciliación cuenta las recuperadas y las que siguen fuera.
+- **Por qué:** 616 de las 778 filas fuera tenían un paradero con nombre ya conocido y ningún nombre del catálogo tiene dos coordenadas
+  (0 de 130). Descartado: cruzar solo por nombre sin municipio (+49 filas, pero con riesgo de nombres genéricos como CENTRO en otro
+  pueblo); inventar tarifas para las rutas FACA2/MADRID4 (no hay dato: no se compara).
+- **Archivos tocados:** `app/etl/{build_tables,normalize}.py`, `app/services/{importar,simulacion}.py`, `app/core/config.py`,
+  `tests/test_recuperar_personas.py`, `tests/web/{test_importar_simular,test_revision}.py`, `docs/CONTRATO_API.md`, `AGENTS.md`,
+  `manual/MANUAL_ADMINISTRADOR.md`.
+- **Impacto:** el ETL pasa de 473 a 1.052 filas (415 → 973 personas, 83,9 %); sin cambio de esquema ni migración. Quien ya tenga
+  `data/app.db` debe volver a importar (crea las personas y paraderos que faltan sin pisar nada; la `red_actual_*` se refresca).
+- **Verificación:** 460 pruebas pytest (6 nuevas: municipio, otro municipio, parada desconocida, reporte, apagado), `ruff`. Datos reales
+  (calles, 1,5 min de parada, 60 min): 973 personas en 79 paraderos; ida 27 buses / 12,00 M (24 de 40 plazas, ocupación 94,4 %, máx. 59,5
+  min); agrupando fincas 26 rutas / 27 buses / 11,98 M (−0,1 %: con más gente casi no ayuda). 7 personas sin servicio (PUENTE CARTAGENITA).
+  Hay paraderos con 81 (OBANDO), 71 y 64 personas.
+- **Pendiente:** el costo de la red actual de las 973 personas (hace falta la tarifa de las rutas FACA2, MADRID4...); los 206 que siguen
+  fuera (Suba, La Punta y ~18 nombres); el límite de flota (la simulación pide 24 buses de 40 plazas y hoy hay 3); el front aún no
+  muestra cuántas personas son recuperadas.
+- **Horas:** estimadas 4 · reales ~2.
+- **Commit:** pendiente
+
+### BIT-021 · 2026-12-09 · Tiempo de parada y claridad de la velocidad en modo carretera
+- **Tipo:** corrección
+- **Requerimiento / tarea:** revisión del proyecto (validez del modelo): el tiempo de viaje no contaba el tiempo que el bus se detiene
+  a recoger gente, y el campo «Velocidad» de la pantalla parecía influir cuando en carretera no cambia nada.
+- **Qué se hizo:**
+  1. `tiempo_parada_min` (config, 1,5 por defecto): `Metrica` suma esos minutos a cada tramo entre puntos distintos, en `min`, `d` (en km
+     equivalentes) y `recorrido`; los km reales no cambian. Una ruta de n paraderos suma n × tiempo (n-1 tramos entre paraderos + el
+     último hacia la finca). Es una constante por tramo, así que no altera el orden óptimo de las paradas.
+  2. La corrida guarda `parametros.tiempo_parada_min` y, en carretera, `factor_tiempo`.
+  3. Front: la velocidad se rotula «solo en línea recta» y el resultado de una corrida en carretera dice que la velocidad no interviene
+     y cuántos minutos de parada se contaron.
+- **Por qué:** sin parada, una ruta de 12 paraderos no gasta un minuto subiendo gente y el tope de 60 min se cumple con un modelo
+  optimista. El valor por defecto es 1,5 min, un SUPUESTO sin medir (~30 s de detención + ~6 personas por paradero × ~10 s; en los datos hay 5,8 personas por paradero): dejarlo en 0 daba rutas que no gastan un minuto en recoger gente. Debe calibrarlo el negocio cronometrando una ruta real. Las pruebas lo fijan en 0 (conftest).
+  Alternativas descartadas: parámetro por corrida (obliga a pasarlo por todos los `metrica()` y la API; es de calibración, no de uso
+  diario); parada solo en el origen del tramo (asimétrico, rompe el supuesto de ahorros y 2-opt).
+- **Archivos tocados:** `app/core/config.py`, `app/services/{distancia,simulacion}.py`, `frontend/src/app/{core/models.ts,pages/simulador.ts,shared/corrida-resultado.ts}`,
+  `docs/CONTRATO_API.md`, `tests/test_tiempo_parada.py`, `tests/web/{test_importar_simular,test_revision}.py`.
+- **Impacto:** con 1,5 min la base sigue en 14 buses / 5,84 M pero la ruta más larga llega a 58,4 de 60 min; contrato: dos claves nuevas en `parametros`; sin migración (no toca el esquema).
+- **Verificación:** 454 pruebas pytest, 94 del front, `ruff`. Datos reales (calles, 413 personas, 60 min, base 14 buses / 5,84 M):
+  parada 1 min → 14 / 5,84 M (máx. 58,3 min); 2 min → 15 / 6,16 M (+5,4 %); 3 min → 15 / 6,22 M (+6,5 %). Con factor de tiempo 1,3:
+  0 min → 15 / 6,16 M; 3 min → 18 / 7,08 M (+21 % sobre la base). Con 1 min la ruta más larga ya llega a 58,3 de 60: el costo sube en
+  cuanto el tiempo de parada real sea mayor.
+- **Pendiente:** el valor real de la parada y el factor de tiempo (medir una ruta real con reloj o GPS); ocultar la velocidad según el
+  modo cuando la API lo exponga.
+- **Horas:** estimadas 3 · reales ~1,5.
+- **Commit:** pendiente
+
 ### BIT-020 · 2026-12-09 · Equipo de agentes del proyecto y protocolo matemático
 - **Tipo:** docs
 - **Requerimiento / tarea:** montar el equipo de agentes (plugin `equipo`) para este proyecto y el protocolo de rigor matemático, a partir del grafo de conocimiento y la checklist compartida.

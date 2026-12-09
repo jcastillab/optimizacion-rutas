@@ -39,6 +39,8 @@ export interface SinServicio {
 export interface Corrida {
   id: number; creada: string; usuario: string;
   parametros: { velocidad_kmh: number; tiempo_max_min: number; modo_distancia?: 'haversine' | 'carretera';
+    /** Minutos de detención por paradero y factor sobre los minutos del motor (solo carretera); ausentes en corridas viejas. */
+    tiempo_parada_min?: number; factor_tiempo?: number;
     /** Solo si se pidió agrupar fincas cercanas: grupos de ids de finca que pudieron compartir ruta. */
     agrupar_fincas?: boolean; clusters?: number[][];
     sentido?: 'ida' | 'regreso' | 'ambos'; jornadas?: boolean;
@@ -64,4 +66,71 @@ export interface CorridaRef { corrida_id: number; creada: string; parametros: Co
 export interface Comparacion {
   escenario: CorridaRef | null; base: CorridaRef | null;
   diferencias: Record<string, number | null> | null; avisos: string[];
+}
+
+// Laboratorio de simulación (POST /api/laboratorio/ejecutar). Escenario SINTÉTICO, solo lectura. Contrato: docs/CONTRATO_API.md.
+export type ParametroBarrido = 'velocidad_kmh' | 'tiempo_max_min' | 'radio_cluster_km';
+/** Cuerpo del laboratorio. Todos los campos son opcionales en el servidor. */
+export interface LabParametros {
+  semilla?: number; n_fincas?: number; n_paraderos?: number; n_personas?: number;
+  velocidad_kmh?: number; tiempo_max_min?: number; agrupar?: boolean; radio_cluster_km?: number; max_fincas?: number;
+  radio_fusion_m?: number; k_nuevos?: number; radio_cobertura_m?: number;
+  barrido?: { parametro: ParametroBarrido; valores: number[] } | null;
+}
+export interface LabParadero { parada_id: number; nombre: string; lat: number; lon: number; personas: number; }
+export interface LabFinca { cod_nivel2: number; lat: number; lon: number; }
+export interface LabRuta {
+  ruta: number; finca: number; fincas: number[]; paraderos: number[]; personas: number;
+  /** Texto "finca:personas" separado por espacios, p. ej. "1:12 3:4". Solo se muestra. */
+  personas_por_finca: string; tipo_bus: string; capacidad: number; buses: number; costo_total: number;
+  /** Minutos reales del mayor viaje de una persona, con el tiempo de parada. */
+  minutos_max: number;
+  /** Km reales del recorrido. */
+  km: number;
+}
+export interface LabSinServicio { finca: number; parada_id: number; personas: number; }
+export interface LabSolucion {
+  costo_total: number; buses: number; personas_servidas: number; personas_sin_servicio: number;
+  rutas: LabRuta[]; sin_servicio: LabSinServicio[];
+}
+export interface LabCurvas {
+  costo_bus_por_personas: { personas: number; tipo_bus: string; buses: number; costo: number }[];
+  costo_por_persona: { personas: number; costo_por_persona: number }[];
+  tiempo_vs_distancia: { km: number; minutos: number }[];
+}
+/** Descripción de los valores calculados (no una garantía: la heurística no es monótona en general). */
+export type LabTendencia = 'baja' | 'sube' | 'mixta' | 'constante';
+export interface LabSalto { desde: number; hasta: number; costo_desde: number; costo_hasta: number; subida: number; }
+export interface LabBarrido {
+  parametro: ParametroBarrido;
+  /** En el orden pedido. */
+  filas: { valor: number; costo_total: number; buses: number; personas_sin_servicio: number; rutas: number }[];
+  tendencia: LabTendencia;
+  /** Pares consecutivos (orden ascendente de valor) donde el costo sube. Vacía si no hay subidas. */
+  saltos: LabSalto[];
+}
+export interface LabAgrupamiento {
+  radio_km: number; max_fincas: number;
+  /** Listas de cod_nivel2 por cluster (enlace completo). */
+  clusters: number[][];
+  fincas: { cod_nivel2: number; lat: number; lon: number; cluster: number }[];
+  costo_sin_clusters: number; costo_con_clusters: number; ahorro: number;
+}
+/** Experimental: no se aplica a la base. */
+export interface LabFusion {
+  paraderos_antes: number; paraderos_despues: number; personas_que_caminan: number;
+  caminata_media_m: number; caminata_max_m: number;
+  absorbidos: { finca: number; parada_id: number; ancla: number; personas: number; metros: number }[];
+  costo_antes: number; costo_despues: number;
+}
+/** Experimental: no se aplica a la base. */
+export interface LabNuevos {
+  propuestas: { lat: number; lon: number; personas_nuevas: number; cubierto_pct_acum: number }[];
+  cubierto_pct: number; personas: number;
+}
+export interface LaboratorioRespuesta {
+  escenario: { paraderos: LabParadero[]; fincas: LabFinca[] };
+  solucion: LabSolucion; curvas: LabCurvas; barrido: LabBarrido | null;
+  agrupamiento: LabAgrupamiento; fusion_paraderos: LabFusion; nuevos_paraderos: LabNuevos;
+  avisos: string[];
 }

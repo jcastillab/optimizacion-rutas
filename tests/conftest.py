@@ -17,3 +17,9 @@ def _distancia_en_linea_recta(monkeypatch):
     carretera.fijar_motor(None)
     yield
     carretera.fijar_motor(None)
+
+
+@pytest.fixture(autouse=True)
+def _sin_tiempo_de_parada(monkeypatch):
+    """Los números esperados de las pruebas no incluyen paradas; las pruebas de parada lo fijan ellas."""
+    monkeypatch.setattr(settings, "tiempo_parada_min", 0.0)

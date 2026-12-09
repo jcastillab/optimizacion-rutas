@@ -50,8 +50,8 @@ def _advertencias_del_import(p: dict[str, str]) -> list[str]:
     if "maestro_personas_total" in p:
         total, sim = int(p["maestro_personas_total"]), int(p["maestro_personas_simuladas"])
         pct = f"{sim / total * 100:.1f}".replace(".", ",") if total else "0,0"
-        avisos.append(f"Solo {sim} de {total} personas del maestro cruzan con el catálogo de rutas ({pct} %); "
-                      "las demás no se simularon.")
+        avisos.append(f"Solo {sim} de {total} personas del maestro se simularon ({pct} %): las demás no cruzan con "
+                      "ningún paradero con coordenadas.")
     if int(p.get("duplicados_paraderos_distintos", 0)) > 0:
         avisos.append(f"{p['duplicados_paraderos_distintos']} personas tienen identificación repetida con "
                       f"paraderos distintos; se usó la regla {p.get('regla_duplicados', settings.regla_duplicados)}.")
@@ -192,6 +192,10 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     diferencia = None
     if not filas:
         advertencias.append("No se calcula la diferencia con la red actual: no hay rutas simuladas.")
+    elif len(con_paradero) > int(parametros.get("red_actual_personas", len(con_paradero))):
+        advertencias.append(f"No se calcula la diferencia con la red actual: sus tarifas solo cubren "
+                            f"{parametros['red_actual_personas']} de las {len(con_paradero)} personas simuladas "
+                            "(las demás van en rutas del maestro sin tarifa en el catálogo).")
     elif sentido == "ambos":
         advertencias.append("No se calcula la diferencia con la red actual: la corrida suma ida y regreso y la red "
                             "actual es de un solo sentido.")
@@ -230,7 +234,10 @@ def calcular(db: Session, velocidad_kmh: float | None, tiempo_max_min: float | N
     }
     if por_jornada:
         resumen.update(_indicadores_jornada(filas, empleados, horarios))
-    parametros_corrida = {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo}
+    parametros_corrida = {"velocidad_kmh": velocidad, "tiempo_max_min": tiempo, "modo_distancia": medida.modo,
+                         "tiempo_parada_min": settings.tiempo_parada_min}
+    if medida.modo == "carretera":
+        parametros_corrida["factor_tiempo"] = settings.carretera_factor_tiempo
     if sentido != "ida":
         parametros_corrida["sentido"] = sentido
     if jornadas:

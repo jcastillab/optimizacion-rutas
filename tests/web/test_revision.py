@@ -177,8 +177,8 @@ def test_advertencias_del_maestro_y_duplicados(api, admin):
     _parametros(api, maestro_personas_total=1160, maestro_personas_simuladas=415, duplicados_filas=58,
                 duplicados_paraderos_distintos=18, regla_duplicados="ultima")
     a = admin.post("/api/simulador/ejecutar").json()["resumen"]["advertencias"]
-    assert "Solo 415 de 1160 personas del maestro cruzan con el catálogo de rutas (35,8 %); " \
-           "las demás no se simularon." in a
+    assert "Solo 415 de 1160 personas del maestro se simularon (35,8 %): las demás no cruzan con "            "ningún paradero con coordenadas." in a
+
     assert "18 personas tienen identificación repetida con paraderos distintos; se usó la regla ultima." in a
 
 
@@ -189,7 +189,8 @@ def test_simulacion_respeta_parametros_discriminante(admin):
     assert (base["resumen"]["personas"], base["resumen"]["personas_sin_servicio"]) == (2, 0)
     # 10 km/h * 30 min = 5 km: el paradero queda fuera de alcance
     c = admin.post("/api/simulador/ejecutar", json={"velocidad_kmh": 10, "tiempo_max_min": 30}).json()
-    assert c["parametros"] == {"velocidad_kmh": 10, "tiempo_max_min": 30, "modo_distancia": "haversine"}
+    assert c["parametros"] == {"velocidad_kmh": 10, "tiempo_max_min": 30, "modo_distancia": "haversine",
+                              "tiempo_parada_min": 0.0}
     assert (c["resumen"]["personas"], c["resumen"]["personas_sin_servicio"], c["resumen"]["rutas"]) == (0, 2, 0)
 
 

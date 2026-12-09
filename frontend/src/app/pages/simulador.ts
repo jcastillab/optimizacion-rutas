@@ -14,7 +14,7 @@ import { CorridaResultado } from '../shared/corrida-resultado';
   template: `
     <h1>Simulador de rutas</h1>
     <form class="filtros" (submit)="$event.preventDefault(); ejecutar()" novalidate>
-      <label>Velocidad (km/h)
+      <label>Velocidad (km/h) — solo en línea recta
         <input type="number" name="velocidad_kmh" min="1" step="any" [(ngModel)]="velocidad"
           [attr.aria-invalid]="errores()['velocidad_kmh'] ? true : null" [attr.aria-describedby]="errores()['velocidad_kmh'] ? 'e-v' : null" />
         @if (errores()['velocidad_kmh']) { <small class="error" id="e-v">{{ errores()['velocidad_kmh'] }}</small> }

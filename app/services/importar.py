@@ -91,6 +91,7 @@ def _filas_red_actual(t, emp: pd.DataFrame, finca_por_cod: dict) -> list[dict]:
     bus por fila de la cifra sin escalar)."""
     base_de_parada = t.paradas.merge(t.rutas_variante[["ruta_variante_id", "ruta_base_id"]],
                                      on="ruta_variante_id").set_index("parada_id")["ruta_base_id"]
+    emp = emp[emp["cruce"] == "ruta"] if "cruce" in emp else emp  # las tarifas solo cubren las rutas del catálogo
     por_ruta = emp.assign(ruta_base_id=emp["parada_id"].map(base_de_parada)).dropna(subset=["ruta_base_id"])
     detalle = {int(rb): (len(g), g["cod_nivel2"].mode().iloc[0]) for rb, g in por_ruta.groupby("ruta_base_id")}
     filas = []
@@ -232,6 +233,7 @@ def importar_datos_locales(db: Session, sobrescribir: bool = False) -> dict:
     _parametro(db, "red_actual_filas", json.dumps(_filas_red_actual(t, emp, finca_por_cod)))
     _parametro(db, "maestro_personas_total", datos.empleados["identificacion"].map(_ident).nunique())
     _parametro(db, "maestro_personas_simuladas", emp["ident"].nunique())
+    _parametro(db, "red_actual_personas", int((emp["cruce"] == "ruta").sum()) if "cruce" in emp else len(emp))
     _parametro(db, "duplicados_filas", repetidas)
     _parametro(db, "duplicados_paraderos_distintos", con_paraderos_distintos)
     _parametro(db, "regla_duplicados", settings.regla_duplicados)

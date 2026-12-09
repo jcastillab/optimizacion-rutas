@@ -144,7 +144,9 @@ maestro no cruzan con el catálogo de rutas.
 - **Distancia (`parametros.modo_distancia`).** `carretera`: calles reales con el motor local
   (Valhalla sobre OpenStreetMap, perfil de bus, sin tráfico; `scripts/construir_mapa_vial.py`). El tiempo de
   cada tramo lo da el motor (× `carretera_factor_tiempo`) y **reemplaza** a km ÷ `velocidad_kmh`: en este modo
-  `velocidad_kmh` solo fija la escala interna y no cambia qué rutas caben; `tiempo_max_min` sí. Los sentidos
+  `velocidad_kmh` solo fija la escala interna y no cambia qué rutas caben; `tiempo_max_min` sí. `tiempo_parada_min` (config, 1,5 por defecto: supuesto sin medir) suma esos minutos a cada tramo entre puntos
+  distintos —una ruta de n paraderos suma n × tiempo—, en ambos modos, y `parametros` lo devuelve junto con
+  `factor_tiempo` (solo carretera). Los sentidos
   únicos se promedian (A→B y B→A) para el optimizador. `km` y `minutos_max` son los reales del recorrido y
   `rutas[].geometria` es el trazado por calles `[[lat, lon], ...]` hasta la finca. `haversine`: línea recta,
   `geometria` es `null`. Si el motor no existe o falla, la corrida se calcula en línea recta
@@ -157,7 +159,7 @@ maestro no cruzan con el catálogo de rutas.
   (km de la ruta × buses), `minutos_prom` (ponderado por personas), `minutos_max`,
   `cobertura_pct` (servidas / servidas + sin servicio + sin paradero). Son sobre las
   personas simuladas, no sobre el maestro completo.
-- `diferencia_pct` es `null` cuando no es comparable (0 rutas, sin `costo_red_actual`, o
+- `diferencia_pct` es `null` cuando no es comparable (0 rutas, o la red actual cubre menos personas que las simuladas —parámetro `red_actual_personas` del import—, sin `costo_red_actual`, o
   el conjunto simulado difiere del importado por registros inactivos). **La cifra es
   orientativa:** `costo_red_actual` supone un bus por fila de tarifa (no confirmado con
   el proveedor) y la simulación cubre solo a las personas que cruzan con el catálogo de
@@ -266,6 +268,145 @@ hora; el regreso, a quienes salen a la misma hora, así que quienes salen tarde 
   `diferencia_pct` es `null` (la red actual es de un solo sentido). `parametros` guarda `sentido` y `jornadas` si no son los
   valores por defecto. Los paraderos sin servicio salen una vez.
 - Escenarios: las personas sintéticas heredan la jornada en ciclo entre las personas de su paradero.
+
+## Laboratorio de simulación
+
+Página para entender el modelo con un escenario **sintético**. Cualquier usuario con sesión (admin y lector).
+Código: `app/services/laboratorio.py` (puro, sin base de datos) y `app/api/routers/laboratorio.py`.
+
+- **Datos sintéticos:** el escenario sale de una semilla (`random.Random`). No usa ni muestra datos de la base ni de
+  `datos/`: ni personas, ni fincas, ni paraderos reales, ni cédulas. Los buses y tarifas son de ejemplo
+  (`laboratorio_buses`), no tarifas reales. Las coordenadas se generan alrededor de `laboratorio_zona_centro`
+  = (0, 0), un punto neutro en el mar sin relación con la operación: no son lugares reales.
+- **Línea recta:** las distancias son en línea recta aunque `modo_distancia` sea `carretera`; el laboratorio no
+  consulta el mapa vial (`distancia.forzar_recta()`).
+- **Experimental:** la fusión de paraderos y la propuesta de paraderos nuevos son análisis de lo que pasaría; no
+  se aplican a la base.
+- **Solo lectura:** no escribe en la base, no crea corridas, no genera eventos de auditoría. No hay `GET` ni
+  historial: cada petición recalcula todo.
+- **Cómputo:** la petición corre en el hilo del servidor (no pasa por `/api/simulador/trabajos`) y ocupa ese hilo
+  mientras dura. El tope `laboratorio_tiempo_max_s` (20 s) **se comprueba entre etapas** (antes y después de cada
+  simulación), **no interrumpe una llamada en curso**: una simulación que dura más de 20 s no se corta y la
+  respuesta `503` llega solo al terminar esa etapa. Es un límite de cortesía, no un tiempo de respuesta garantizado.
+
+### `POST /api/laboratorio/ejecutar`
+
+Cuerpo JSON. Todos los campos son opcionales; sin cuerpo (`{}`) corre con los valores por defecto. Los valores por
+defecto y los límites salen de `app/core/config.py`.
+
+| Campo | Por defecto (config) | Rango / valores |
+|---|---|---|
+| `semilla` | 7 (`laboratorio_semilla_defecto`) | entero 0 … `laboratorio_semilla_max` (999 999) |
+| `n_fincas` | 3 (`laboratorio_n_fincas_defecto`) | 1 … `laboratorio_max_fincas` (4) |
+| `n_paraderos` | 12 (`laboratorio_n_paraderos_defecto`) | 2 … `laboratorio_max_paraderos` (60) |
+| `n_personas` | 60 (`laboratorio_n_personas_defecto`) | 1 … `laboratorio_max_personas` (400) |
+| `velocidad_kmh` | `velocidad_bus_kmh` (25) | > 0 … `velocidad_max_kmh` (150) |
+| `tiempo_max_min` | `tiempo_max_viaje_min` (60) | > 0 … `tiempo_max_limite_min` (600) |
+| `agrupar` | `false` | booleano; si es `true`, `solucion` usa clusters de fincas |
+| `radio_cluster_km` | `cluster_radio_km` (3) | 0 … `laboratorio_radio_cluster_max_km` (20) |
+| `max_fincas` | mínimo entre `cluster_max_fincas` (4) y `laboratorio_max_fincas` | 1 … `laboratorio_max_fincas` (4) |
+| `radio_fusion_m` | 300 (`laboratorio_radio_fusion_defecto_m`) | 0 … `laboratorio_radio_max_m` (2000) |
+| `k_nuevos` | 3 (`laboratorio_k_nuevos_defecto`) | 0 … `laboratorio_k_nuevos_max` (20) |
+| `radio_cobertura_m` | 300 (`laboratorio_radio_cobertura_defecto_m`) | `laboratorio_radio_cobertura_min_m` (50) … `laboratorio_radio_max_m` (2000) |
+| `barrido` | `null` | objeto `{"parametro": ..., "valores": [...]}` (ver abajo) |
+
+`barrido`: `parametro` en `velocidad_kmh`, `tiempo_max_min` o `radio_cluster_km` (cualquier otro: `422`).
+`valores` es una lista de 1 a `laboratorio_max_valores_barrido` (12) números, cada uno dentro del rango de su
+parámetro (los de la tabla). Se corre la simulación completa por cada valor, con el resto de los campos del cuerpo.
+`costo_minuto_persona` no es parámetro de barrido (se lee de la config del servidor, ver `avisos`).
+
+Ejemplo de cuerpo:
+
+```json
+{"semilla": 7, "n_fincas": 3, "n_paraderos": 12, "n_personas": 60, "velocidad_kmh": 25, "tiempo_max_min": 60,
+ "agrupar": true, "radio_cluster_km": 3, "max_fincas": 4, "radio_fusion_m": 300, "k_nuevos": 3,
+ "radio_cobertura_m": 300, "barrido": {"parametro": "tiempo_max_min", "valores": [30, 45, 60]}}
+```
+
+Respuesta `200`:
+
+```json
+{
+  "escenario":  {"paraderos": [...], "fincas": [...]},
+  "solucion":   {...},
+  "curvas":     {...},
+  "barrido":    null,
+  "agrupamiento": {...},
+  "fusion_paraderos": {...},
+  "nuevos_paraderos": {...},
+  "avisos":     ["Escenario sintético generado con semilla; no representa datos reales", "..."]
+}
+```
+
+- `escenario.paraderos[]`: `parada_id`, `nombre` (`"Paradero n"`), `lat`, `lon`, `personas` (cuántas suben ahí).
+  `escenario.fincas[]`: `cod_nivel2` (1 … n_fincas), `lat`, `lon`.
+- `solucion`: la simulación elegida (con clusters solo si `agrupar`). Todas las cifras de costo del laboratorio
+  (`solucion`, `curvas`, `agrupamiento`, `fusion_paraderos`, `barrido`) suman **solo costo de buses**; el costo por
+  minuto-persona de la config no aparece en ellas (ver `avisos`). `costo_total` (COP), `buses`,
+  `personas_servidas`, `personas_sin_servicio` (suman `n_personas`), `rutas[]` y `sin_servicio[]`.
+  - `rutas[]`: `ruta` (número), `finca` (la finca con más personas de la ruta), `fincas` (ids en orden de
+    descarga, lista de enteros), `paraderos` (ids de paradero en orden de recorrido hacia la finca), `personas`,
+    `personas_por_finca` (**texto** `"finca:personas"` separado por espacios, p. ej. `"1:12 3:4"`), `tipo_bus`,
+    `capacidad`, `buses`, `costo_total` (COP), `minutos_max` (minutos reales del mayor viaje de una persona,
+    incluido el tiempo de parada), `km` (km reales del recorrido).
+  - `sin_servicio[]`: `finca`, `parada_id`, `personas`. Un paradero queda sin servicio si ninguna ruta puede
+    recogerlo dentro de `tiempo_max_min`.
+- `curvas` (siempre; no dependen de `agrupar`):
+  - `costo_bus_por_personas[]`: `personas` (1 … el mayor entre `n_personas` y 2 × la capacidad del bus más grande),
+    `tipo_bus`, `buses`, `costo`. Es escalonada: el bus y la cantidad se eligen por costo mínimo con **un solo
+    tipo de bus** por grupo (no se mezclan tipos).
+  - `costo_por_persona[]`: `personas`, `costo_por_persona` (= `costo` / `personas`).
+  - `tiempo_vs_distancia[]`: `km` (0 … `laboratorio_curva_km_max`, paso `laboratorio_curva_paso_km`), `minutos`
+    (a `velocidad_kmh` más el tiempo de parada por paradero; sin parada en `km` = 0).
+- `barrido`: `null` si no se pidió. Si no: `{"parametro": ..., "filas": [...], "tendencia": ..., "saltos": [...]}`.
+  - `filas[]`: una por valor, **en el orden pedido**. Cada una: `valor`, `costo_total` (COP), `buses`,
+    `personas_sin_servicio`, `rutas` (número de rutas).
+  - `tendencia`: `"baja"` | `"sube"` | `"mixta"` | `"constante"`. Se calcula con los valores **ordenados de menor a
+    mayor** (el orden de `valores` no importa). Se comparan pares consecutivos con valores distintos (los valores
+    repetidos no cuentan). Un cambio de costo de a lo sumo `laboratorio_tolerancia_costo_cop` (0,01 COP) no cuenta.
+    `"sube"` = ningún paso baja y hay al menos una subida; `"baja"` = ningún paso sube y hay al menos una bajada;
+    `"mixta"` = hay subidas y bajadas; `"constante"` = ningún paso supera la tolerancia (incluye un solo valor).
+    Es una descripción de los valores calculados, **no una garantía**: la heurística no es monótona en general.
+  - `saltos[]`: los pares consecutivos (en orden ascendente de valor) donde el costo **sube** al aumentar el valor.
+    Cada uno: `desde` y `hasta` (valores), `costo_desde` y `costo_hasta` (COP) y `subida` = `costo_hasta − costo_desde`
+    (> 0). Lista vacía si no hay subidas.
+- `agrupamiento` (siempre): `radio_km`, `max_fincas`, `clusters` (lista de listas de `cod_nivel2`; enlace
+  completo: el diámetro de cada cluster ≤ `radio_km`), `fincas[]` (`cod_nivel2`, `lat`, `lon`, `cluster` = índice
+  base 0 en `clusters`), `costo_sin_clusters`, `costo_con_clusters` (COP) y `ahorro` = sin − con (≥ 0, por
+  construcción del simulador).
+- `fusion_paraderos` (**experimental**): fusiona paraderos de una misma finca dentro de `radio_fusion_m`, absorbidos
+  por el paradero más demandado (el ancla no se absorbe). Campos: `paraderos_antes`, `paraderos_despues` (≤ antes),
+  `personas_que_caminan`, `caminata_media_m`, `caminata_max_m` (línea recta, metros), `absorbidos[]` (`finca`,
+  `parada_id`, `ancla`, `personas`, `metros`), `costo_antes` y `costo_despues` (COP; re-simulación con los mismos
+  parámetros y la demanda fusionada). **La caminata no suma costo**: la re-simulación solo cambia el paradero de
+  cada persona. `costo_despues` puede subir o bajar respecto de `costo_antes` por la heurística del simulador (no
+  por la caminata), así que no mide el ahorro de fusionar.
+- `nuevos_paraderos` (**experimental**): greedy de cobertura. Una persona queda cubierta si su **residencia** está a
+  ≤ `radio_cobertura_m` del punto propuesto. Los candidatos son residencias de personas aún no cubiertas. Campos:
+  `propuestas[]` (`lat`, `lon`, `personas_nuevas`, `cubierto_pct_acum`), `cubierto_pct` (final) y `personas`.
+  Limitaciones: no optimiza una ubicación continua; no es la cobertura óptima. **La cota clásica (1 − 1/e) del greedy
+  no está garantizada aquí**: las candidatas se restringen a residencias de no cubiertos y el óptimo puede usar una
+  residencia ya cubierta. Para `k = 1` el greedy es exacto sobre las residencias. La prueba de la cota solo la
+  comprueba en una semilla fija.
+- `avisos`: siempre incluye los cuatro textos fijos: "Escenario sintético generado con semilla; no representa datos
+  reales", "Distancias en línea recta: el laboratorio no usa el mapa vial", "Buses y tarifas de ejemplo
+  (laboratorio_buses), no tarifas reales" y "Fusión de paraderos y propuesta de paraderos son experimentales y no se
+  aplican a la base". **Solo si la config del servidor tiene `costo_minuto_persona` distinto de 0** añade dos textos:
+  "El servidor tiene costo_minuto_persona > 0: el laboratorio lo aplica tal cual" (o `< 0`) y "Las cifras de costo
+  (COP) suman solo buses: el costo por minuto-persona influye en la elección de rutas y no aparece en ellas". El
+  laboratorio no modifica la config: el valor es el del servidor.
+
+Errores (formato único, ver arriba):
+
+| HTTP | codigo | Cuándo |
+|---|---|---|
+| 401 | `NO_AUTENTICADO` | sin sesión |
+| 403 | `SIN_PERMISO` | `Origin` ajeno en una escritura con cookie (igual que el resto de los `POST`) |
+| 422 | `VALIDACION` | campo fuera de rango o de tipo, `barrido.parametro` no permitido, o más de `laboratorio_max_valores_barrido` valores; `detalle` nombra el campo. Si el módulo rechaza una combinación que el esquema no detecta, responde 422 con mensaje genérico y `detalle` nulo (la causa va al log) |
+| 503 | `TIEMPO_EXCEDIDO` | al comprobar el tope entre etapas, el cómputo supera `laboratorio_tiempo_max_s` (20 s); no interrumpe una etapa en curso. Mensaje: reducir el tamaño del escenario |
+| 500 | `ERROR_INTERNO` | fallo inesperado; la traza va al log con `request_id` |
+
+Sin permisos por rol: admin y lector tienen el mismo acceso.
 
 ## Logs y auditoría
 

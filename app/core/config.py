@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     carretera_cache: Path = PROJECT_ROOT / "data" / "cache" / "carretera.db"  # regenerable
     # Multiplica los minutos del motor (1 = tal cual). Calibrar con tiempos reales de los buses.
     carretera_factor_tiempo: float = 1.0
+    # Minutos que el bus se detiene en cada paradero a recoger gente. Se suma a cada tramo entre puntos
+    # distintos, así que una ruta de n paraderos suma n × este valor (app/services/distancia.py). SUPUESTO sin
+    # medir: ~30 s de detención + ~6 personas por paradero × ~10 s cada una. Calibrar cronometrando una ruta real.
+    tiempo_parada_min: float = 1.5
+    # Personas del maestro cuya ruta no está en el catálogo (FACA2, MADRID4...): se cruzan con el paradero del
+    # mismo nombre en el mismo municipio (prefijo de letras de la ruta). Apagar = solo cruce por ruta y nombre.
+    cruce_por_municipio: bool = True
+    cruce_municipio_letras: int = 4
     carretera_radio_m: int = 300  # radio para ajustar un punto a la calle más cercana
     carretera_bloque: int = 40  # puntos por lado en cada llamada de matriz (límite del motor)
     # Optimizador MILP/heurístico (lo lee app/services/optimizador_milp.py).
@@ -125,6 +133,44 @@ class Settings(BaseSettings):
     # Decimales (6 ≈ 0,1 m) con que se comparan coordenadas para detectar
     # variantes con las mismas paradas (la fuente repite rutas FDS).
     decimales_coordenada: int = 6
+
+    # Laboratorio de simulación (app/services/laboratorio.py): escenario SINTÉTICO generado con semilla, sin datos
+    # reales. Buses y tarifas son de ejemplo, no las tarifas reales del maestro. Distancias en línea recta.
+    laboratorio_buses: list[dict[str, str | int | float]] = [
+        {"tipo": "Buseta", "capacidad": 19, "costo": 60_000},
+        {"tipo": "Microbús", "capacidad": 25, "costo": 75_000},
+        {"tipo": "Bus", "capacidad": 40, "costo": 120_000},
+    ]
+    # (lat, lon) de referencia: punto neutro en el mar (0, 0), sin relación con la operación; el escenario sintético
+    # no debe parecer un mapa de la operación real.
+    laboratorio_zona_centro: tuple[float, float] = (0.0, 0.0)
+    laboratorio_zona_radio_km: float = 6.0  # radio donde caen fincas, paraderos y residencias
+    # Límites de tamaño del escenario (el módulo rechaza lo que los exceda; la API responde 422).
+    laboratorio_max_fincas: int = 4
+    laboratorio_max_paraderos: int = 60
+    laboratorio_max_personas: int = 400
+    laboratorio_max_valores_barrido: int = 12
+    # Tope de cómputo por petición. Se comprueba ENTRE etapas (antes y después de cada simulación), no interrumpe
+    # una llamada en curso: una etapa larga puede terminar tras el tope y la API responde 503 solo al comprobar.
+    laboratorio_tiempo_max_s: float = 20.0
+    # Diferencia de costo (COP) por debajo de la cual dos valores del barrido se consideran iguales (tendencia).
+    laboratorio_tolerancia_costo_cop: float = 0.01
+    # Rango y paso de la curva de minutos de viaje frente a distancia.
+    laboratorio_curva_km_max: float = 20.0
+    laboratorio_curva_paso_km: float = 0.5
+    # Límites y valores por defecto del cuerpo de POST /api/laboratorio/ejecutar (422 si se exceden).
+    laboratorio_semilla_max: int = 999_999
+    laboratorio_semilla_defecto: int = 7
+    laboratorio_n_fincas_defecto: int = 3
+    laboratorio_n_paraderos_defecto: int = 12
+    laboratorio_n_personas_defecto: int = 60
+    laboratorio_radio_cluster_max_km: float = 20.0
+    laboratorio_radio_max_m: float = 2000.0  # tope de radio_fusion_m y radio_cobertura_m
+    laboratorio_radio_cobertura_min_m: float = 50.0
+    laboratorio_radio_fusion_defecto_m: float = 300.0
+    laboratorio_radio_cobertura_defecto_m: float = 300.0
+    laboratorio_k_nuevos_max: int = 20
+    laboratorio_k_nuevos_defecto: int = 3
 
 
 settings = Settings()

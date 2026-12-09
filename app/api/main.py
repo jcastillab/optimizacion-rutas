@@ -15,6 +15,7 @@ from app.api.routers import (
     escenarios,
     eventos,
     importar,
+    laboratorio,
     recursos,
     salud,
     simulador,
@@ -80,7 +81,7 @@ def create_app(db_url: str | None = None, logs_dir: Path | None = None, frontend
     app.add_middleware(MiddlewareRequest)
 
     for r in (auth.router, usuarios.router, recursos.fincas, recursos.paraderos, recursos.personas,
-              recursos.tipos_bus, recursos.jornadas, escenarios.router, clusters.router, importar.router, simulador.simulador, simulador.corridas, eventos.router,
+              recursos.tipos_bus, recursos.jornadas, escenarios.router, clusters.router, importar.router, laboratorio.router, simulador.simulador, simulador.corridas, eventos.router,
               salud.router):
         app.include_router(r, prefix="/api")
 

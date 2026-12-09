@@ -16,6 +16,7 @@ export const routes: Routes = [
       { path: 'simulador', title: 'Simulador', loadComponent: () => import('./pages/simulador').then((m) => m.Simulador) },
       { path: 'escenarios', title: 'Escenarios', loadComponent: () => import('./pages/escenarios').then((m) => m.Escenarios) },
       { path: 'corridas', title: 'Corridas', loadComponent: () => import('./pages/corridas').then((m) => m.Corridas) },
+      { path: 'laboratorio', title: 'Laboratorio', loadComponent: () => import('./pages/laboratorio').then((m) => m.Laboratorio) },
       { path: 'corridas/:id', title: 'Corrida', loadComponent: () => import('./pages/corrida-detalle').then((m) => m.CorridaDetalle) },
       { path: 'usuarios', title: 'Usuarios', canActivate: [adminGuard], loadComponent: () => import('./pages/usuarios').then((m) => m.Usuarios) },
       { path: 'importar', title: 'Importar', canActivate: [adminGuard], loadComponent: () => import('./pages/importar').then((m) => m.Importar) },

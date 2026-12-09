@@ -62,7 +62,15 @@ import { MapaRuta } from './mapa-ruta';
           {{ c.resumen.personas_sin_paradero }} persona(s) no tienen paradero asignado y no entraron en la simulación.
         </p>
       }
-      <p class="nota">Parámetros: {{ c.parametros.velocidad_kmh }} km/h, máximo {{ c.parametros.tiempo_max_min }} min.</p>
+      <p class="nota">
+        @if (c.parametros.modo_distancia === 'carretera') {
+          Parámetros: tiempos del motor de calles, máximo {{ c.parametros.tiempo_max_min }} min por viaje
+          (la velocidad no interviene).
+        } @else {
+          Parámetros: {{ c.parametros.velocidad_kmh }} km/h, máximo {{ c.parametros.tiempo_max_min }} min.
+        }
+        @if (c.parametros.tiempo_parada_min) { Se cuentan {{ c.parametros.tiempo_parada_min }} min de parada por paradero. }
+      </p>
     </section>
 
     <section aria-labelledby="rutas-t">

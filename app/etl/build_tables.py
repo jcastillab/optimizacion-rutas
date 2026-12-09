@@ -19,6 +19,7 @@ from app.etl.load_master import DatosCrudos
 from app.etl.normalize import (
     colapsar_espacios,
     mejor_coincidencia,
+    municipio_de_ruta,
     normalizar_clave,
     resolver_alias,
     separar_tipo_dia,
@@ -335,8 +336,20 @@ def construir_tablas(datos: DatosCrudos) -> TablasProcesadas:
         if r["route_id_origen"] is not None
     }
 
+    # Último respaldo: (municipio, nombre de parada) -> parada del catálogo laboral con coordenada. Un nombre
+    # con dos coordenadas distintas en un municipio es ambiguo y no se usa.
+    nombre_base = rutas_base.set_index("ruta_base_id")["nombre"]
+    base_de_variante = rutas_variante.set_index("ruta_variante_id")["ruta_base_id"]
+    laboral = set(rutas_variante.loc[rutas_variante["tipo_dia"] == "LABORAL", "ruta_variante_id"])
+    por_municipio: dict[tuple[str, str], list[dict]] = {}
+    for r in paradas_rows:
+        if r["ruta_variante_id"] in laboral and pd.notna(r["lat"]):
+            muni = municipio_de_ruta(nombre_base[base_de_variante[r["ruta_variante_id"]]])
+            por_municipio.setdefault((muni, r["nombre"]), []).append(r)
+
     empleados_rows: list[dict] = []
     sin_ruta_valida = 0
+    por_municipio_n = 0
 
     for emp in datos.empleados.itertuples():
         cat_row = cat_por_ids.get((emp.routes_id, emp.stops_id))
@@ -346,20 +359,37 @@ def construir_tablas(datos: DatosCrudos) -> TablasProcesadas:
             parada_norm = normalizar_clave(emp.parada)
             cat_row = cat_por_nombre.get((ruta_norm, parada_norm))
 
-        if cat_row is None:
+        parada_id = None
+        origen = "ruta"
+        if cat_row is None and settings.cruce_por_municipio:
+            candidatas = por_municipio.get((municipio_de_ruta(emp.ruta), normalizar_clave(emp.parada)), [])
+            if candidatas and len({(round(c["lat"], 5), round(c["lon"], 5)) for c in candidatas}) == 1:
+                parada_id = candidatas[0]["parada_id"]
+                origen = "municipio"
+                por_municipio_n += 1
+        elif cat_row is not None:
+            parada_id = parada_id_por_origen.get((cat_row.route_id, cat_row.stop_id))
+
+        if cat_row is None and parada_id is None:
             sin_ruta_valida += 1
             continue
 
-        parada_id = parada_id_por_origen.get((cat_row.route_id, cat_row.stop_id))
         empleados_rows.append(
             {
                 "identificacion": emp.identificacion,
                 "nombre": colapsar_espacios(f"{emp.nombres} {emp.apellidos}"),
                 "parada_id": parada_id,
                 "cod_nivel2": emp.cod_nivel2,
+                "cruce": origen,  # 'ruta': ruta del maestro en el catálogo (cubierta por las tarifas); 'municipio': por nombre
             }
         )
 
+    if por_municipio_n:
+        issues.append(
+            f"{por_municipio_n} empleados cuya ruta no está en el catálogo se asociaron al paradero del mismo "
+            "nombre en el mismo municipio (la ruta del maestro, p. ej. FACA2, no existe en Rutas_y_Paradas): "
+            "revisar que la parada sea la misma."
+        )
     if sin_ruta_valida:
         issues.append(
             f"{sin_ruta_valida} empleados del maestro no se pudieron asociar a "

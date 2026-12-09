@@ -84,7 +84,8 @@ un reporte de reconciliación.
   sobre el banco (y en la corrida de 2026-12-07 ni siquiera llegó a probarlo:
   gap 3,3 % a 300 s): úsalo desde `scripts/comparar_metodos.py`, no desde la web.
   Cada ruta debe caber en `velocidad_bus_kmh` × `tiempo_max_viaje_min` incluido
-  el tramo final, medido en minutos de viaje (métrica `d`; en línea recta, km).
+  el tramo final, medido en minutos de viaje (métrica `d`; en línea recta, km). `tiempo_parada_min` (config, 1,5 por defecto: supuesto) suma minutos de
+  detención por paradero; en carretera `velocidad_bus_kmh` no cambia qué rutas caben (solo la escala).
   Cada ruta sale con su orden exacto hacia la finca (Held-Karp, hasta 12
   paraderos; las construcciones usan el orden de concatenación como cota superior
   para decidir factibilidad). Elige bus y cantidad por costo mínimo. Costo de bus =
@@ -117,11 +118,15 @@ un reporte de reconciliación.
   sobre la base y guarda la corrida; la pantalla la pide como trabajo en segundo plano
   (`app/services/trabajos.py`, `POST /api/simulador/trabajos`) y consulta su estado.
 - **Límites de los datos (leer antes de citar un ahorro):**
-  1. **Cobertura:** el ETL solo carga 473 de 1.258 filas del maestro (415 de
-     1.160 personas, 35,8 %). Las 785 restantes (sectores LAURELES 545 y
-     PAPIROS 218) tienen rutas como FACA2, MADRID4, SUBA (AER)R2 cuyos paraderos
-     no están en `Rutas_y_Paradas`; un mapeo de nombres solo recupera 72 filas.
-     Faltan paraderos con coordenadas de esas rutas.
+  1. **Cobertura:** el ETL carga 1.052 de 1.258 filas del maestro (973 de 1.160
+     personas, 83,9 %). 473 filas cruzan por ruta; 579 se recuperan por municipio +
+     nombre de paradero (`cruce_por_municipio`: la ruta del maestro, p. ej. FACA2, no
+     está en `Rutas_y_Paradas` pero su paradero sí existe en otra ruta del mismo
+     municipio, y ningún nombre tiene dos coordenadas). Quedan 206 filas: las rutas
+     de SUBA y LA PU no tienen paraderos en el catálogo y hay ~18 nombres sin
+     coincidencia (PANADERIA SANTANDER, PARQUE BERLIN...). **Las tarifas solo cubren
+     a las 412-415 personas con ruta propia:** con más personas simuladas no hay
+     comparación con la red actual (`diferencia_pct` = null).
   2. **Red actual:** `costo_red_actual` = suma de 18 tarifas REGULAR suponiendo
      un bus por fila. Seis rutas tienen más personas que asientos (p. ej.
      FACATATIVA(R1) 32 vs 25), así que podrían ser varios buses por ruta: con

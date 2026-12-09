@@ -47,6 +47,14 @@ def normalizar_clave(texto: str) -> str:
     return colapsar_espacios(texto).upper()
 
 
+def municipio_de_ruta(nombre_ruta: str) -> str:
+    """Municipio de una ruta: sus primeras letras (``FACA2``, ``FACATATIVA(R1)`` -> ``FACA``; ``SUBA (AER)R2`` -> ``SUBA``)."""
+    from app.core.config import settings
+
+    letras = re.match(r"[A-ZÑ]+", normalizar_clave(nombre_ruta))
+    return letras.group(0)[: settings.cruce_municipio_letras] if letras else ""
+
+
 def separar_tipo_dia(nombre_ruta: str) -> tuple[str, str]:
     """Separa el nombre base de ruta del sufijo de fin de semana/festivo.
 

@@ -44,15 +44,18 @@ def test_simulacion_sobre_datos_importados(admin, lector):
     assert r.status_code == 200, r.text
     c = r.json()
     res = c["resumen"]
-    assert c["usuario"] == "luis" and c["parametros"] == {"velocidad_kmh": 25.0, "tiempo_max_min": 60.0, "modo_distancia": "haversine"}
+    assert c["usuario"] == "luis" and c["parametros"] == {"velocidad_kmh": 25.0, "tiempo_max_min": 60.0, "modo_distancia": "haversine",
+                                                         "tiempo_parada_min": 0.0}
     # Cubiertas + sin servicio (+ sin paradero asignado) = todas las personas activas.
     assert res["personas"] + res["personas_sin_servicio"] + res["personas_sin_paradero"] == total
     assert sum(r_["personas"] for r_ in c["rutas"]) == res["personas"]
     assert res["rutas"] == len(c["rutas"]) > 0 and res["buses"] == sum(r_["buses"] for r_ in c["rutas"])
     assert res["costo_total"] == pytest.approx(sum(r_["costo_total"] for r_ in c["rutas"]))
     assert res["costo_red_actual"] > 0
-    assert res["diferencia_pct"] == pytest.approx(
-        (res["costo_total"] - res["costo_red_actual"]) / res["costo_red_actual"] * 100, abs=0.06)
+    # Las tarifas del catálogo solo cubren a las personas con ruta propia: con las recuperadas por municipio
+    # (FACA2, MADRID4...) hay más personas simuladas que cubiertas y no se compara.
+    assert res["diferencia_pct"] is None
+    assert any("sus tarifas solo cubren" in a for a in res["advertencias"])
     assert all(p["nombre"] and p["lat"] for r_ in c["rutas"] for p in r_["paraderos"])
     asientos = sum(r_["buses"] * r_["capacidad"] for r_ in c["rutas"])
     assert res["ocupacion_pct"] == pytest.approx(res["personas"] / asientos * 100, abs=0.06)
@@ -110,13 +113,14 @@ def test_aviso_de_duplicados_y_parametros_del_maestro(api, admin):
 
     avisos = admin.post("/api/importar/datos-locales").json()["avisos"]
     texto = " ".join(avisos)
-    assert "58 filas repiten" in texto and "personas tienen paraderos distintos" in texto
+    assert "filas repiten" in texto and "personas tienen paraderos distintos" in texto
     with api.db() as db:
         p = {x.clave: x.valor for x in db.query(Parametro)}
-    assert (p["maestro_personas_total"], p["maestro_personas_simuladas"]) == ("1160", "415")
+    assert p["maestro_personas_total"] == "1160" and 415 < int(p["maestro_personas_simuladas"]) <= 1160
+    assert 400 < int(p["red_actual_personas"]) <= 415  # las que tienen ruta propia en el catálogo
     assert p["regla_duplicados"] == "ultima" and int(p["duplicados_paraderos_distintos"]) > 0
     a = admin.post("/api/simulador/ejecutar").json()["resumen"]["advertencias"]
-    assert any(x.startswith("Solo 415 de 1160 personas del maestro cruzan con el catálogo de rutas") for x in a)
+    assert any(x.startswith("Solo ") and " de 1160 personas del maestro se simularon" in x for x in a)
     assert any("identificación repetida con paraderos distintos; se usó la regla ultima" in x for x in a)
 
 

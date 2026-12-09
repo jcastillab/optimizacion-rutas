@@ -17,11 +17,27 @@ from __future__ import annotations
 
 import itertools
 import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 RADIO_TIERRA_KM = 6371.0088
 
 Coord = tuple[float, float]
+
+# Dentro de ``forzar_recta()``, ``metrica()`` devuelve línea recta aunque ``modo_distancia`` sea "carretera"
+# (el laboratorio: sus coordenadas son sintéticas y no están en el mapa vial). Es un contexto y no config:
+# fuera del bloque el comportamiento es el de siempre.
+_recta_forzada: ContextVar[bool] = ContextVar("recta_forzada", default=False)
+
+
+@contextmanager
+def forzar_recta() -> Iterator[None]:
+    token = _recta_forzada.set(True)
+    try:
+        yield
+    finally:
+        _recta_forzada.reset(token)
 
 
 def haversine_km(a: Coord, b: Coord) -> float:
@@ -41,21 +57,28 @@ class Metrica:
     modo = "haversine"
 
     def __init__(self, velocidad_kmh: float):
+        from app.core.config import settings
+
         self.velocidad_kmh = velocidad_kmh
+        self.parada_min = settings.tiempo_parada_min
+
+    def _parada(self, a: Coord, b: Coord) -> float:
+        """Minutos de detención que suma el tramo ``a→b`` (0 si es el mismo punto)."""
+        return 0.0 if a == b else self.parada_min
 
     def km(self, a: Coord, b: Coord) -> float:
         return haversine_km(a, b)
 
     def min(self, a: Coord, b: Coord) -> float:
-        return self.km(a, b) / self.velocidad_kmh * 60
+        return self.km(a, b) / self.velocidad_kmh * 60 + self._parada(a, b)
 
     def d(self, a: Coord, b: Coord) -> float:
-        return self.km(a, b)
+        return self.km(a, b) + self._parada(a, b) * self.velocidad_kmh / 60
 
     def recorrido(self, coords: Sequence[Coord]) -> tuple[float, float]:
-        """``(km, minutos)`` reales de recorrer ``coords`` en orden."""
-        km = sum(self.km(a, b) for a, b in itertools.pairwise(coords))
-        return km, km / self.velocidad_kmh * 60
+        """``(km, minutos)`` reales de recorrer ``coords`` en orden (los minutos incluyen las paradas)."""
+        pares = list(itertools.pairwise(coords))
+        return sum(self.km(a, b) for a, b in pares), sum(self.min(a, b) for a, b in pares)
 
     def precargar(self, coords: Sequence[Coord]) -> None:
         """Deja listos los pares entre ``coords`` (en línea recta no hay nada que preparar)."""
@@ -76,10 +99,10 @@ class MetricaCarretera(Metrica):
         return self._via.km(a, b)
 
     def min(self, a: Coord, b: Coord) -> float:
-        return self._via.minutos(a, b)
+        return self._via.minutos(a, b) + self._parada(a, b)
 
     def d(self, a: Coord, b: Coord) -> float:
-        return self._via.minutos(a, b) * self.velocidad_kmh / 60
+        return self.min(a, b) * self.velocidad_kmh / 60
 
     def recorrido(self, coords: Sequence[Coord]) -> tuple[float, float]:
         pares = list(itertools.pairwise(coords))
@@ -98,7 +121,7 @@ def metrica(velocidad_kmh: float | None = None) -> Metrica:
     from app.services import carretera
 
     v = velocidad_kmh or settings.velocidad_bus_kmh
-    if settings.modo_distancia == "carretera":
+    if settings.modo_distancia == "carretera" and not _recta_forzada.get():
         motivo = carretera.motor_disponible()
         if motivo is None:
             return MetricaCarretera(v, carretera.obtener())
