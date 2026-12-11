@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import itertools
 import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 import pandas as pd
@@ -25,6 +28,26 @@ import pandas as pd
 from app.core.config import settings
 from app.services.distancia import metrica
 from app.services.orden_paradas import orden_hacia_destino
+
+# Costo por minuto-persona de la petición en curso (``costo_minuto_forzado``). ``None`` = sin override: manda la
+# config. Es un contexto y no config, igual que ``forzar_recta()``: el laboratorio lo fija por petición sin tocar
+# ``settings``. Fuera de un bloque el simulador se comporta como siempre.
+_costo_minuto_forzado: ContextVar[float | None] = ContextVar("costo_minuto_forzado", default=None)
+
+
+@contextmanager
+def costo_minuto_forzado(valor: float) -> Iterator[None]:
+    token = _costo_minuto_forzado.set(float(valor))
+    try:
+        yield
+    finally:
+        _costo_minuto_forzado.reset(token)
+
+
+def costo_minuto_persona_efectivo() -> float:
+    """COP por minuto-persona que usa el simulador: el override del contexto si existe (0 incluido), si no la config."""
+    valor = _costo_minuto_forzado.get()
+    return settings.costo_minuto_persona if valor is None else valor
 
 
 @dataclass(frozen=True)
@@ -77,7 +100,7 @@ def costo_objetivo(rutas, dem, destino, velocidad_kmh, buses) -> float:
     coords = {r.parada_id: (r.lat, r.lon) for r in dem.itertuples()}
     m.precargar([*coords.values(), destino])
     ev = _Evaluador(coords, destino, m, dict(zip(dem["parada_id"], dem["personas"])), buses,
-                    settings.costo_minuto_persona)
+                    costo_minuto_persona_efectivo())
     return sum(ev.costo(r) for r, _ in rutas)
 
 
@@ -160,7 +183,7 @@ def construir_rutas(
             memo_km[clave] = tramos + m.d(coords[ruta[-1]], destino)
         return memo_km[clave]
 
-    ev = _Evaluador(coords, destino, m, carga, buses, settings.costo_minuto_persona)
+    ev = _Evaluador(coords, destino, m, carga, buses, costo_minuto_persona_efectivo())
 
     def costo_de(ruta: list[int]) -> float:
         clave = tuple(ruta)
@@ -331,10 +354,10 @@ class _Fusionador:
 
     def costo(self, r: RutaCluster) -> float:
         bus = elegir_bus(r.personas, self.buses)[2]
-        if not settings.costo_minuto_persona:
+        lam = costo_minuto_persona_efectivo()
+        if not lam:
             return bus
-        t = _tiempos(self.coords, self.destinos, r, self.m.min)
-        return bus + settings.costo_minuto_persona * sum(minutos * n for minutos, n in t.values())
+        return bus + lam * minutos_persona_ruta(r, self.coords, self.destinos, self.m)
 
     def unir(self, a: RutaCluster, b: RutaCluster) -> RutaCluster | None:
         """La mejor ruta que atiende a las dos (orden de descarga por fuerza bruta), o None si alguien no llega."""
@@ -371,6 +394,12 @@ class _Fusionador:
                 return rutas
             _, a, b, union = mejor
             rutas = [r for r in rutas if r is not a and r is not b] + [union]
+
+
+def minutos_persona_ruta(r: RutaCluster, coords, destinos, m) -> float:
+    """Minutos de viaje de todas las personas de la ruta, cada una desde su paradero hasta bajar en su finca
+    (``m.min``, con la parada incluida). Es la misma suma que usa el costo por minuto-persona."""
+    return sum(minutos * n for minutos, n in _tiempos(coords, destinos, r, m.min).values())
 
 
 def _rutas_de_finca(d: pd.DataFrame, cod: int, rutas) -> list[RutaCluster]:
@@ -456,6 +485,7 @@ def _fila(numero: int, r: RutaCluster, coords, destinos, eleccion: tuple[Bus, in
         "personas": r.personas,
         "km": round(km, 2),
         "minutos_max": round(minutos, 1),
+        "minutos_persona": minutos_persona_ruta(r, coords, destinos, m),
         "tipo_bus": bus.tipo,
         "capacidad": bus.capacidad,
         "buses": n,

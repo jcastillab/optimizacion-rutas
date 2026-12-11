@@ -26,6 +26,7 @@ from app.services.simulador_rutas import (
     _Evaluador,
     _secuenciar,
     construir_rutas,
+    costo_minuto_persona_efectivo,
 )
 
 
@@ -181,7 +182,7 @@ def construir_rutas_milp(
                               vecinos=vecinos, rutas_extra=rutas_extra)
     # Orden estable: la salida del solver no depende del orden de inserción.
     items = sorted(banco.items(), key=lambda kv: sorted(kv[0]))
-    ev = _Evaluador(coords, destino, m, carga, buses, settings.costo_minuto_persona)
+    ev = _Evaluador(coords, destino, m, carga, buses, costo_minuto_persona_efectivo())
     columnas = [(c, ev.costo(c)) for c, _ in items]
 
     base = construir_rutas(dem, destino, velocidad_kmh, tiempo_max_min, buses)[0]

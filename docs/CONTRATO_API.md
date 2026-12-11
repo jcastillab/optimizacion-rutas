@@ -282,7 +282,8 @@ Código: `app/services/laboratorio.py` (puro, sin base de datos) y `app/api/rout
 - **Datos sintéticos:** el escenario sale de una semilla (`random.Random`). No usa ni muestra datos de la base ni de
   `datos/`: ni personas, ni fincas, ni paraderos reales, ni cédulas. Los buses y tarifas son de ejemplo
   (`laboratorio_buses`), no tarifas reales. Las coordenadas se generan alrededor de `laboratorio_zona_centro`
-  = (0, 0), un punto neutro en el mar sin relación con la operación: no son lugares reales.
+  = (4,80, -74,20), el área de operación, para que el mapa de fondo muestre el escenario en su lugar. Son puntos
+  aleatorios con semilla, no coordenadas de la base ni lugares reales.
 - **Línea recta:** las distancias son en línea recta aunque `modo_distancia` sea `carretera`; el laboratorio no
   consulta el mapa vial (`distancia.forzar_recta()`).
 - **Experimental:** la fusión de paraderos y la propuesta de paraderos nuevos son análisis de lo que pasaría; no
@@ -313,12 +314,17 @@ defecto y los límites salen de `app/core/config.py`.
 | `radio_fusion_m` | 300 (`laboratorio_radio_fusion_defecto_m`) | 0 … `laboratorio_radio_max_m` (2000) |
 | `k_nuevos` | 3 (`laboratorio_k_nuevos_defecto`) | 0 … `laboratorio_k_nuevos_max` (20) |
 | `radio_cobertura_m` | 300 (`laboratorio_radio_cobertura_defecto_m`) | `laboratorio_radio_cobertura_min_m` (50) … `laboratorio_radio_max_m` (2000) |
+| `costo_minuto_persona` | 0 (`laboratorio_costo_minuto_persona_defecto`) | número finito, 0 … `laboratorio_costo_minuto_persona_max` (10 000) COP por minuto-persona. Solo para esta petición (ver abajo) |
 | `barrido` | `null` | objeto `{"parametro": ..., "valores": [...]}` (ver abajo) |
 
 `barrido`: `parametro` en `velocidad_kmh`, `tiempo_max_min` o `radio_cluster_km` (cualquier otro: `422`).
 `valores` es una lista de 1 a `laboratorio_max_valores_barrido` (12) números, cada uno dentro del rango de su
 parámetro (los de la tabla). Se corre la simulación completa por cada valor, con el resto de los campos del cuerpo.
-`costo_minuto_persona` no es parámetro de barrido (se lee de la config del servidor, ver `avisos`).
+`costo_minuto_persona` no es parámetro de barrido: es un valor fijo de la petición que se aplica a **todas** las
+simulaciones de la respuesta (`solucion`, `curvas`, `agrupamiento`, `fusion_paraderos` y `barrido`). Se pasa por un
+contexto del módulo (`costo_minuto_forzado`), **no** modifica la config del servidor y no se filtra a la siguiente
+petición: el laboratorio no lee `costo_minuto_persona` de la config, así que el resultado no depende de ella. Con 0
+(por defecto) el resultado es el del modelo original (solo buses).
 
 Ejemplo de cuerpo:
 
@@ -345,15 +351,24 @@ Respuesta `200`:
 
 - `escenario.paraderos[]`: `parada_id`, `nombre` (`"Paradero n"`), `lat`, `lon`, `personas` (cuántas suben ahí).
   `escenario.fincas[]`: `cod_nivel2` (1 … n_fincas), `lat`, `lon`.
-- `solucion`: la simulación elegida (con clusters solo si `agrupar`). Todas las cifras de costo del laboratorio
-  (`solucion`, `curvas`, `agrupamiento`, `fusion_paraderos`, `barrido`) suman **solo costo de buses**; el costo por
-  minuto-persona de la config no aparece en ellas (ver `avisos`). `costo_total` (COP), `buses`,
-  `personas_servidas`, `personas_sin_servicio` (suman `n_personas`), `rutas[]` y `sin_servicio[]`.
+- `solucion`: la simulación elegida (con clusters solo si `agrupar`). `costo_total` (COP) es **solo buses**, como en
+  `curvas`, `agrupamiento`, `fusion_paraderos` y `barrido`, que también suman solo buses. Los minutos-persona van
+  aparte (`costo_minuto_persona` de la petición × minutos de viaje de todas las personas):
+  - `costo_total` (COP): suma de `rutas[].costo_total`. Solo buses, con o sin `costo_minuto_persona`.
+  - `costo_minutos_total` (COP): suma de `rutas[].costo_minutos`. Es 0 si `costo_minuto_persona` es 0.
+  - `costo_total_con_minutos` (COP) = `costo_total` + `costo_minutos_total`.
+  - `buses`, `personas_servidas`, `personas_sin_servicio` (suman `n_personas`), `rutas[]` y `sin_servicio[]`.
+  Con `costo_minuto_persona > 0` el simulador elige las rutas minimizando buses + minutos-persona, así que `costo_total`
+  puede ser distinto del de 0; el término de minutos se muestra aparte y no se mezcla en `costo_total`.
   - `rutas[]`: `ruta` (número), `finca` (la finca con más personas de la ruta), `fincas` (ids en orden de
     descarga, lista de enteros), `paraderos` (ids de paradero en orden de recorrido hacia la finca), `personas`,
     `personas_por_finca` (**texto** `"finca:personas"` separado por espacios, p. ej. `"1:12 3:4"`), `tipo_bus`,
-    `capacidad`, `buses`, `costo_total` (COP), `minutos_max` (minutos reales del mayor viaje de una persona,
-    incluido el tiempo de parada), `km` (km reales del recorrido).
+    `capacidad`, `buses`, `costo_total` (COP, solo buses), `minutos_max` (minutos reales del mayor viaje de una
+    persona, incluido el tiempo de parada), `minutos_persona` (minutos de viaje, sin redondear: suma sobre cada
+    persona de la ruta de sus minutos desde su paradero hasta bajar en su finca; incluye las paradas, igual que
+    `minutos_max`), `costo_minutos` (COP = `costo_minuto_persona` × `minutos_persona`; 0 si el costo es 0) y `km`
+    (km reales del recorrido). `minutos_persona` sale de `simulador_rutas.minutos_persona_ruta` (la misma suma que
+    usa el costo del simulador), no de una fórmula nueva del laboratorio.
   - `sin_servicio[]`: `finca`, `parada_id`, `personas`. Un paradero queda sin servicio si ninguna ruta puede
     recogerlo dentro de `tiempo_max_min`.
 - `curvas` (siempre; no dependen de `agrupar`):
@@ -393,13 +408,11 @@ Respuesta `200`:
   no está garantizada aquí**: las candidatas se restringen a residencias de no cubiertos y el óptimo puede usar una
   residencia ya cubierta. Para `k = 1` el greedy es exacto sobre las residencias. La prueba de la cota solo la
   comprueba en una semilla fija.
-- `avisos`: siempre incluye los cuatro textos fijos: "Escenario sintético generado con semilla; no representa datos
+- `avisos`: siempre son los cuatro textos fijos: "Escenario sintético generado con semilla; no representa datos
   reales", "Distancias en línea recta: el laboratorio no usa el mapa vial", "Buses y tarifas de ejemplo
   (laboratorio_buses), no tarifas reales" y "Fusión de paraderos y propuesta de paraderos son experimentales y no se
-  aplican a la base". **Solo si la config del servidor tiene `costo_minuto_persona` distinto de 0** añade dos textos:
-  "El servidor tiene costo_minuto_persona > 0: el laboratorio lo aplica tal cual" (o `< 0`) y "Las cifras de costo
-  (COP) suman solo buses: el costo por minuto-persona influye en la elección de rutas y no aparece en ellas". El
-  laboratorio no modifica la config: el valor es el del servidor.
+  aplican a la base". No dependen de la config del servidor: el laboratorio usa el `costo_minuto_persona` de la
+  petición, así que ya no hay aviso sobre la config.
 
 Errores (formato único, ver arriba):
 

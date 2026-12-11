@@ -143,7 +143,10 @@ class Settings(BaseSettings):
     ]
     # (lat, lon) de referencia: punto neutro en el mar (0, 0), sin relación con la operación; el escenario sintético
     # no debe parecer un mapa de la operación real.
-    laboratorio_zona_centro: tuple[float, float] = (0.0, 0.0)
+    # Centro de la zona sintética: el área de operación, para que el mapa de fondo muestre el escenario en su
+    # lugar. Los puntos son aleatorios con semilla; no son coordenadas de la base (ver BIT-024 para el
+    # punto neutro que se usó antes y por qué se revirtió).
+    laboratorio_zona_centro: tuple[float, float] = (4.80, -74.20)
     laboratorio_zona_radio_km: float = 6.0  # radio donde caen fincas, paraderos y residencias
     # Límites de tamaño del escenario (el módulo rechaza lo que los exceda; la API responde 422).
     laboratorio_max_fincas: int = 4
@@ -171,6 +174,10 @@ class Settings(BaseSettings):
     laboratorio_radio_cobertura_defecto_m: float = 300.0
     laboratorio_k_nuevos_max: int = 20
     laboratorio_k_nuevos_defecto: int = 3
+    # Costo por minuto-persona del cuerpo de POST /api/laboratorio/ejecutar (COP): es un valor de la petición, no la
+    # config del servidor. Por defecto 0 (solo buses), como el modelo original.
+    laboratorio_costo_minuto_persona_defecto: float = 0.0
+    laboratorio_costo_minuto_persona_max: float = 10000.0
 
 
 settings = Settings()

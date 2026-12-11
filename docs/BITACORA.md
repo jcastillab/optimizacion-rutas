@@ -22,6 +22,40 @@ escribe en el mismo commit que el cambio.
 
 ## Entradas
 
+### BIT-028 · 2026-12-10 · Laboratorio: costo por minuto-persona por petición, minutos por ruta y mapa en el área de operación
+- **Tipo:** mejora
+- **Requerimiento / tarea:** que el laboratorio muestre cómo cambian las rutas al variar el costo por minuto-persona (la ruta con rodeos era "gratis" con el valor 0), y que el mapa de fondo use la zona donde corre el escenario.
+- **Qué se hizo:**
+  1. `costo_minuto_persona` entra en el cuerpo de `POST /api/laboratorio/ejecutar` (0 … 10 000 COP por minuto-persona, por defecto 0). Se aplica a todas las simulaciones de la petición con un override por contexto (`costo_minuto_forzado`, `ContextVar`, mismo patrón que `forzar_recta`). `settings` no cambia y el override no se filtra entre peticiones.
+  2. El simulador lee el valor con `costo_minuto_persona_efectivo()`, que devuelve el override si existe y si no `settings.costo_minuto_persona`. Sin override, el comportamiento es el de antes.
+  3. Por ruta: `minutos_persona` (suma de minutos de viaje de cada persona hasta su finca, con paradas) y `costo_minutos`. En la solución: `costo_minutos_total` y `costo_total_con_minutos`. `costo_total` sigue siendo solo buses.
+  4. `laboratorio_zona_centro` pasa de (0, 0) a (4,80, -74,20), el área de operación, para que el mapa de fondo muestre el escenario. Revierte el punto neutro de BIT-024 (hallazgo E de la auditoría de privacidad): los puntos siguen siendo aleatorios con semilla y no son coordenadas de la base.
+- **Por qué:** con el valor 0 el simulador no penaliza los rodeos, y el laboratorio no dejaba cambiarlo, así que el resultado parecía no tener sentido. Alternativa descartada: reconstruir `minutos_persona` dentro del laboratorio; la respuesta del simulador no trae la carga por (paradero, finca) y en rutas de clusters la reconstrucción es ambigua, así que el cálculo va en el simulador, con la misma suma que usa el costo. Alternativa descartada: mutar `settings` por petición, no es seguro con peticiones concurrentes.
+- **Archivos tocados:** `app/services/simulador_rutas.py` (override, `costo_minuto_persona_efectivo`, `minutos_persona_ruta`, columna `minutos_persona` en `simular`); `app/services/optimizador_milp.py` (una línea, usa el getter); `app/services/laboratorio.py` (override en `ejecutar_escenario`, `barrer` y `fusionar_paraderos`; se quitan los avisos de config de costo por minuto); `app/schemas/laboratorio.py` (campo nuevo y campos de respuesta); `app/core/config.py` (`laboratorio_costo_minuto_persona_defecto`, `laboratorio_costo_minuto_persona_max`, `laboratorio_zona_centro`); `docs/CONTRATO_API.md` (sección del laboratorio); `tests/test_laboratorio.py`, `tests/web/test_laboratorio.py`.
+- **Impacto:** contrato del laboratorio con campos nuevos (no rompe los anteriores). Sin cambio de esquema ni migración. La app real no cambia: con el valor 0 por defecto, `evaluar_baseline.py` da el mismo CSV (14/14 en el óptimo, gap 0 %), el simulador real da 13.168.000 COP en 30 rutas, igual que antes, y el laboratorio con valor 0 reproduce los costos de antes en las semillas probadas.
+- **Verificación:** 19 pruebas nuevas, fallaron antes de implementar y pasan después; `pytest -q` 578 pasan. Cubre: costo 0 igual al de antes, `costo_minutos_total` = valor × suma de minutos, `minutos_persona` igual al `_Evaluador` en rutas de una finca, restauración del override aun con excepción, sin fuga entre peticiones, 422 en -1, -0,01, 10 000,01 y 10 001. Los valores de prueba salen del código anterior con `tiempo_parada_min = 0` (el entorno de pruebas lo fija); los de la app con 1,5 min no se usan en las pruebas.
+- **Horas:** estimadas no registradas · reales no registradas
+- **Pendientes / riesgos:**
+  1. Con valor > 0 el simulador elige otras rutas, así que `costo_total` (solo buses) cambia; el trade-off no está medido sobre el laboratorio (se puede barrer con `scripts/barrer_costo_minuto.py`).
+  2. Las tablas de barrido, curvas y agrupamiento siguen diciendo "Costo total (COP)" (son solo buses).
+  3. La regla de la app (`costo_minuto_persona` en config) sigue siendo la del servidor para las corridas reales; el laboratorio la sobrescribe solo dentro de su petición.
+- **Commit:** pendiente (sin commit)
+
+### BIT-027 · 2026-12-10 · Laboratorio: costo por minuto-persona en la pantalla y flechas de sentido visibles
+- **Tipo:** mejora
+- **Requerimiento / tarea:** exponer en el laboratorio el `costo_minuto_persona` y los costos de minutos-persona del contrato, y corregir las flechas de sentido del mapa que no se veían.
+- **Qué se hizo:**
+  1. Control "Costo por minuto-persona (COP/min)" (0 … 10 000, por defecto 0) en Modelo; se envía en el cuerpo de `POST /api/laboratorio/ejecutar` y valida por campo.
+  2. Resultado: "Costo de buses", "Costo de minutos-persona" y "Costo total con minutos" (de la respuesta; sin recalcular). Tabla de rutas con "Minutos-persona" y "Costo minutos (COP)". Nota fija: el costo por minuto-persona influye en qué rutas se eligen, así que el costo de buses puede cambiar.
+  3. Flechas: el encuadre se hace con el mapa ya visible (`afterNextRender`), el umbral de 12 px se aplica con la vista final (se rehacen en cada `zoomend`), las flechas van en un panel propio bajo los marcadores y miden 16 px con borde blanco de 2 px.
+- **Por qué:** `fitBounds` anima el zoom y el código calculaba el largo de cada tramo con la vista anterior, así que con rutas nuevas o al cambiar de ruta el umbral de 12 px descartaba todas las flechas y nunca se volvían a calcular al hacer zoom. Alternativa descartada: quitar el umbral (las flechas se apilarían en tramos cortos).
+- **Archivos tocados:** `frontend/src/app/core/models.ts` (`LabParametros.costo_minuto_persona`, `LabRuta.minutos_persona`/`costo_minutos`, `LabSolucion.costo_minutos_total`/`costo_total_con_minutos`); `frontend/src/app/pages/laboratorio.ts` (rangos, controles, resultado, tabla, flechas); `frontend/src/app/pages/laboratorio.spec.ts` (pruebas nuevas y fixture actualizado).
+- **Impacto:** solo frontend. Sin cambios de API ni de esquema. Los rangos de `costo_minuto_persona` se copian a mano del contrato.
+- **Verificación:** `ng test` 129/129 y `npm run build` correcto. Las pruebas de flechas usan un tamaño de mapa fijo en jsdom; revisado después en navegador con base temporal: las flechas se ven y el control de costo por minuto-persona actualiza los costos separados.
+- **Horas:** estimadas no registradas · reales no registradas
+- **Pendientes / riesgos:** las tablas de barrido, curvas y agrupamiento todavía dicen "Costo total (COP)" (son solo buses; la nota fija lo aclara). Número reservado sin confirmar: si el backend abre otro BIT-027, renumerar.
+- **Commit:** pendiente (sin commit)
+
 ### BIT-026 · 2026-12-09 · Límite de flota por tipo de bus
 - **Tipo:** mejora
 - **Requerimiento / tarea:** revisión del proyecto: el simulador suponía buses ilimitados y pedía 24 buses de 40 plazas cuando hoy hay 3.

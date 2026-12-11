@@ -111,3 +111,43 @@ def test_no_usa_ni_muestra_datos_reales_de_la_base(admin, lector):
     r = lector.post(RUTA, json={"agrupar": True})
     assert r.status_code == 200, r.text  # sin esto la prueba pasaría en vacío
     assert "REAL-XQ" not in r.text and "1234567890" not in r.text
+
+
+# --- costo por minuto-persona por petición -----------------------------------------------------------
+
+def test_costo_minuto_persona_por_defecto_es_cero_y_no_suma_minutos(lector):
+    sol = lector.post(RUTA, json={}).json()["solucion"]
+    assert sol["costo_minutos_total"] == 0
+    assert sol["costo_total_con_minutos"] == sol["costo_total"]
+    assert all(r["costo_minutos"] == 0 for r in sol["rutas"])
+
+
+def test_costo_minuto_persona_del_cuerpo_suma_los_minutos_de_cada_ruta(lector):
+    sol = lector.post(RUTA, json={"costo_minuto_persona": 20, "agrupar": True}).json()["solucion"]
+    minutos = sum(r["minutos_persona"] for r in sol["rutas"])
+    assert minutos > 0
+    assert sol["costo_minutos_total"] == pytest.approx(20 * minutos)
+    assert sol["costo_total_con_minutos"] == pytest.approx(sol["costo_total"] + sol["costo_minutos_total"])
+    assert sol["costo_total"] == pytest.approx(sum(r["costo_total"] for r in sol["rutas"]))
+
+
+def test_costo_minuto_persona_no_se_filtra_a_la_siguiente_peticion(lector, monkeypatch):
+    from app.core.config import settings
+
+    base = lector.post(RUTA, json={"semilla": 3}).json()["solucion"]
+    monkeypatch.setattr(settings, "costo_minuto_persona", 0.0)
+    assert lector.post(RUTA, json={"semilla": 3, "costo_minuto_persona": 500}).status_code == 200
+    assert lector.post(RUTA, json={"semilla": 3}).json()["solucion"] == base
+    assert settings.costo_minuto_persona == 0.0
+
+
+def test_costo_minuto_persona_en_el_limite_superior_se_acepta(lector):
+    r = lector.post(RUTA, json={"costo_minuto_persona": 10000})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("valor", [-1, -0.01, 10000.01, 10001])
+def test_costo_minuto_persona_fuera_de_rango_responde_422(lector, valor):
+    r = lector.post(RUTA, json={"costo_minuto_persona": valor})
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["codigo"] == "VALIDACION"

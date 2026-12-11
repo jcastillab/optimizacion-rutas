@@ -77,6 +77,8 @@ export interface LabParametros {
   semilla?: number; n_fincas?: number; n_paraderos?: number; n_personas?: number;
   velocidad_kmh?: number; tiempo_max_min?: number; agrupar?: boolean; radio_cluster_km?: number; max_fincas?: number;
   radio_fusion_m?: number; k_nuevos?: number; radio_cobertura_m?: number;
+  /** COP por minuto-persona de viaje. Solo para esta petición; 0 por defecto. */
+  costo_minuto_persona?: number;
   barrido?: { parametro: ParametroBarrido; valores: number[] } | null;
 }
 export interface LabParadero { parada_id: number; nombre: string; lat: number; lon: number; personas: number; }
@@ -87,12 +89,22 @@ export interface LabRuta {
   personas_por_finca: string; tipo_bus: string; capacidad: number; buses: number; costo_total: number;
   /** Minutos reales del mayor viaje de una persona, con el tiempo de parada. */
   minutos_max: number;
+  /** Minutos de viaje sumados sobre las personas de la ruta (sin redondear). */
+  minutos_persona: number;
+  /** COP = costo_minuto_persona × minutos_persona; 0 si el costo por minuto es 0. */
+  costo_minutos: number;
   /** Km reales del recorrido. */
   km: number;
 }
 export interface LabSinServicio { finca: number; parada_id: number; personas: number; }
 export interface LabSolucion {
-  costo_total: number; buses: number; personas_servidas: number; personas_sin_servicio: number;
+  /** Solo buses (COP). */
+  costo_total: number;
+  /** Suma de rutas[].costo_minutos (COP); 0 si costo_minuto_persona es 0. */
+  costo_minutos_total: number;
+  /** costo_total + costo_minutos_total (COP). */
+  costo_total_con_minutos: number;
+  buses: number; personas_servidas: number; personas_sin_servicio: number;
   rutas: LabRuta[]; sin_servicio: LabSinServicio[];
 }
 export interface LabCurvas {

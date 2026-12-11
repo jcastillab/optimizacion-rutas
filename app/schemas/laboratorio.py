@@ -55,6 +55,9 @@ class LaboratorioIn(BaseModel):
     radio_cobertura_m: Finito = Field(default=settings.laboratorio_radio_cobertura_defecto_m,
                                       ge=settings.laboratorio_radio_cobertura_min_m,
                                       le=settings.laboratorio_radio_max_m)
+    # COP por minuto-persona de viaje, solo para esta petición (la config del servidor no se usa aquí).
+    costo_minuto_persona: Finito = Field(default=settings.laboratorio_costo_minuto_persona_defecto, ge=0,
+                                         le=settings.laboratorio_costo_minuto_persona_max)
     barrido: BarridoIn | None = None
 
 
@@ -91,6 +94,8 @@ class RutaLab(BaseModel):
     buses: int
     costo_total: float
     minutos_max: float
+    minutos_persona: float  # suma de minutos de viaje de cada persona hasta su finca
+    costo_minutos: float  # costo_minuto_persona × minutos_persona (COP)
     km: float
 
 
@@ -101,7 +106,9 @@ class SinServicioLab(BaseModel):
 
 
 class SolucionOut(BaseModel):
-    costo_total: float
+    costo_total: float  # solo buses
+    costo_minutos_total: float  # suma de rutas[].costo_minutos
+    costo_total_con_minutos: float  # costo_total + costo_minutos_total
     buses: int
     personas_servidas: int
     personas_sin_servicio: int

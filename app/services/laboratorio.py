@@ -3,7 +3,8 @@
 Todo sale de una semilla (``random.Random``): ningún dato de la base ni de ``datos/``. Las funciones reusan el
 código del núcleo (``simular``, ``elegir_bus``, ``catalogo_buses``, ``agrupar_fincas``, ``haversine_km``, ``Metrica``);
 no reimplementan matemática. Las distancias son en línea recta: todo lo que simula lo hace dentro de
-``forzar_recta()``, así que no consulta el mapa vial aunque la app mida por carretera.
+``forzar_recta()``, así que no consulta el mapa vial aunque la app mida por carretera. El costo por minuto-persona
+es el de la petición (``costo_minuto_forzado``): el laboratorio no lee ``settings.costo_minuto_persona``.
 
 Solo lectura: no escribe en la base, no crea corridas ni eventos de auditoría.
 
@@ -22,16 +23,15 @@ import pandas as pd
 from app.core.config import settings
 from app.services.clusters import agrupar_fincas
 from app.services.distancia import RADIO_TIERRA_KM, Metrica, forzar_recta, haversine_km
-from app.services.simulador_rutas import Bus, catalogo_buses, elegir_bus, simular
+from app.services.simulador_rutas import Bus, catalogo_buses, costo_minuto_forzado, elegir_bus, simular
 
 AVISO_SINTETICO = "Escenario sintético generado con semilla; no representa datos reales"
 AVISO_RECTA = "Distancias en línea recta: el laboratorio no usa el mapa vial"
 AVISO_COSTOS = "Buses y tarifas de ejemplo (laboratorio_buses), no tarifas reales"
 AVISO_EXPERIMENTAL = "Fusión de paraderos y propuesta de paraderos son experimentales y no se aplican a la base"
 
-# Parámetros que el barrido puede variar. ``costo_minuto_persona`` queda fuera: el simulador lo lee de la
-# config en varios sitios, y el laboratorio no muta la config. Si el servidor lo tiene distinto de 0, el
-# laboratorio lo aplica tal cual y lo avisa (``_avisos_costo_minuto``).
+# Parámetros que el barrido puede variar. ``costo_minuto_persona`` no es uno de ellos: es un valor fijo de la
+# petición (``params["costo_minuto_persona"]``, 0 por defecto) que se aplica a todas las simulaciones.
 PARAMETROS_BARRIDO = ("velocidad_kmh", "tiempo_max_min", "radio_cluster_km")
 
 KM_POR_GRADO = math.radians(1) * RADIO_TIERRA_KM
@@ -68,19 +68,10 @@ def _validar_barrido(parametro: str, valores: list) -> None:
         raise ValueError(f"el barrido admite de 1 a {settings.laboratorio_max_valores_barrido} valores")
 
 
-def _avisos_costo_minuto() -> list[str]:
-    """Avisos si la config del servidor carga costo por minuto-persona. El simulador lo usa al elegir rutas
-    (fusiones y construcción), pero todas las cifras de costo del laboratorio (COP) suman solo buses: el término
-    de minutos no aparece en ellas. Lee ``settings`` sin modificarlo."""
-    valor = settings.costo_minuto_persona
-    if valor == 0:
-        return []
-    signo = "> 0" if valor > 0 else "< 0"
-    return [
-        f"El servidor tiene costo_minuto_persona {signo}: el laboratorio lo aplica tal cual",
-        "Las cifras de costo (COP) suman solo buses: el costo por minuto-persona influye en la elección de "
-        "rutas y no aparece en ellas",
-    ]
+def _costo_minuto(params: dict) -> float:
+    """COP por minuto-persona de la petición (0 por defecto). Es el único valor que usa el laboratorio: no lee la
+    config del servidor."""
+    return float(params.get("costo_minuto_persona", settings.laboratorio_costo_minuto_persona_defecto))
 
 
 def _metros(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -165,7 +156,9 @@ def _correr(empleados, paradas, tarifas, destinos, velocidad_kmh, tiempo_max_min
     }
 
 
-def _solucion(res: dict) -> dict:
+def _solucion(res: dict, costo_minuto: float) -> dict:
+    """``costo_total`` suma solo buses. El término de minutos-persona va aparte: ``costo_minutos`` por ruta
+    (``costo_minuto`` × ``minutos_persona``) y ``costo_minutos_total``; ``costo_total_con_minutos`` los suma."""
     rutas = [
         {
             "ruta": int(r["ruta_simulada"]),
@@ -179,6 +172,8 @@ def _solucion(res: dict) -> dict:
             "buses": int(r["buses"]),
             "costo_total": float(r["costo_total"]),
             "minutos_max": float(r["minutos_max"]),
+            "minutos_persona": float(r["minutos_persona"]),
+            "costo_minutos": costo_minuto * float(r["minutos_persona"]),
             "km": float(r["km"]),
         }
         for r in res["rutas"].to_dict("records")
@@ -187,8 +182,11 @@ def _solucion(res: dict) -> dict:
         {"finca": int(s["finca"]), "parada_id": int(s["parada_id"]), "personas": int(s["personas"])}
         for s in res["sin"].to_dict("records")
     ]
+    costo_minutos_total = sum(r["costo_minutos"] for r in rutas)
     return {
         "costo_total": res["costo"],
+        "costo_minutos_total": costo_minutos_total,
+        "costo_total_con_minutos": res["costo"] + costo_minutos_total,
         "buses": res["buses"],
         "personas_servidas": sum(r["personas"] for r in rutas),
         "personas_sin_servicio": sum(s["personas"] for s in sin),
@@ -288,7 +286,8 @@ def barrer(params: dict, parametro: str, valores: list) -> dict:
     inicio = time.monotonic()
     escenario = escenario_sintetico(params["semilla"], params["n_fincas"], params["n_paraderos"],
                                     params["n_personas"])
-    return _barrer(params, parametro, valores, inicio, escenario)
+    with costo_minuto_forzado(_costo_minuto(params)):
+        return _barrer(params, parametro, valores, inicio, escenario)
 
 
 # --- agrupamiento --------------------------------------------------------------------------------------------
@@ -312,7 +311,8 @@ def _agrupamiento(destinos, clusters, sin_cl: dict, con_cl: dict, radio_km: floa
 # --- fusión de paraderos (experimental) ----------------------------------------------------------------------
 
 def fusionar_paraderos(empleados: pd.DataFrame, paradas: pd.DataFrame, radio_m: float, *, tarifas=None,
-                       destinos=None, velocidad_kmh: float | None = None, tiempo_max_min: float | None = None) -> dict:
+                       destinos=None, velocidad_kmh: float | None = None, tiempo_max_min: float | None = None,
+                       costo_minuto_persona: float = settings.laboratorio_costo_minuto_persona_defecto) -> dict:
     """Absorbe paraderos con demanda en el más demandado de su misma finca, si está dentro de ``radio_m``.
 
     Greedy: por finca, paraderos por personas desc (id para desempatar); cada uno se absorbe en el primer ancla
@@ -358,10 +358,11 @@ def fusionar_paraderos(empleados: pd.DataFrame, paradas: pd.DataFrame, radio_m: 
     if tarifas is not None:
         inicio = time.monotonic()
         emp_nuevo = emp.assign(parada_id=nuevo)
-        out["costo_antes"] = _correr(emp, paradas, tarifas, destinos, velocidad_kmh, tiempo_max_min, None,
-                                     inicio)["costo"]
-        out["costo_despues"] = _correr(emp_nuevo, paradas, tarifas, destinos, velocidad_kmh, tiempo_max_min,
-                                       None, inicio)["costo"]
+        with costo_minuto_forzado(costo_minuto_persona):
+            out["costo_antes"] = _correr(emp, paradas, tarifas, destinos, velocidad_kmh, tiempo_max_min, None,
+                                         inicio)["costo"]
+            out["costo_despues"] = _correr(emp_nuevo, paradas, tarifas, destinos, velocidad_kmh, tiempo_max_min,
+                                           None, inicio)["costo"]
     return out
 
 
@@ -405,8 +406,15 @@ def ejecutar_escenario(params: dict) -> dict:
     """Escenario sintético + simulación + curvas, agrupamiento, fusión, propuesta y barrido (opcional).
 
     ``params`` tiene la forma del cuerpo de ``POST /api/laboratorio/ejecutar``. ``solucion`` usa clusters solo si
-    ``agrupar``; ``agrupamiento`` siempre muestra el costo con y sin clusters.
+    ``agrupar``; ``agrupamiento`` siempre muestra el costo con y sin clusters. Todas las simulaciones corren con
+    ``params["costo_minuto_persona"]`` (0 por defecto) como override del contexto: no cambian ``settings``.
     """
+    lam = _costo_minuto(params)
+    with costo_minuto_forzado(lam):
+        return _ejecutar(params, lam)
+
+
+def _ejecutar(params: dict, lam: float) -> dict:
     inicio = time.monotonic()
     velocidad, tiempo = float(params["velocidad_kmh"]), float(params["tiempo_max_min"])
     empleados, paradas, tarifas, destinos = escenario_sintetico(
@@ -435,17 +443,18 @@ def ejecutar_escenario(params: dict) -> dict:
             ],
             "fincas": [{"cod_nivel2": cod, "lat": lat, "lon": lon} for cod, (lat, lon) in destinos.items()],
         },
-        "solucion": _solucion(elegida),
+        "solucion": _solucion(elegida, lam),
         "curvas": _curvas(buses, params["n_personas"], velocidad),
         "barrido": barrido,
         "agrupamiento": _agrupamiento(destinos, clusters, sin_cl, con_cl, params["radio_cluster_km"],
                                       params["max_fincas"]),
         "fusion_paraderos": fusionar_paraderos(empleados, paradas, params["radio_fusion_m"], tarifas=tarifas,
-                                               destinos=destinos, velocidad_kmh=velocidad, tiempo_max_min=tiempo),
+                                               destinos=destinos, velocidad_kmh=velocidad, tiempo_max_min=tiempo,
+                                               costo_minuto_persona=lam),
         "nuevos_paraderos": proponer_paraderos(empleados, params["k_nuevos"], params["radio_cobertura_m"]),
         "avisos": _avisos(),
     }
 
 
 def _avisos() -> list[str]:
-    return [AVISO_SINTETICO, AVISO_RECTA, AVISO_COSTOS, AVISO_EXPERIMENTAL, *_avisos_costo_minuto()]
+    return [AVISO_SINTETICO, AVISO_RECTA, AVISO_COSTOS, AVISO_EXPERIMENTAL]

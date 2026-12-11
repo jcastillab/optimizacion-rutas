@@ -330,28 +330,100 @@ def test_avisos_siempre_incluyen_sintetico_y_linea_recta():
     assert any("Distancias en línea recta" in a for a in avisos)
 
 
-def test_sin_costo_por_minuto_en_config_no_hay_aviso_de_costo_minuto(monkeypatch):
-    monkeypatch.setattr(settings, "costo_minuto_persona", 0.0)
-    avisos = _lab().ejecutar_escenario(_params())["avisos"]
-    assert not any("costo_minuto_persona" in a for a in avisos)
-    assert len(avisos) == 4
-
-
-def test_costo_minuto_persona_positivo_se_avisa_y_no_cambia_la_config(monkeypatch):
-    lab = _lab()
+def test_avisos_no_dependen_de_la_config_del_servidor(monkeypatch):
+    # El laboratorio fija su propio costo por minuto-persona (por petición): la config del servidor no se avisa.
     monkeypatch.setattr(settings, "costo_minuto_persona", 5.0)
-    res = lab.ejecutar_escenario(_params(agrupar=False))
-    assert "El servidor tiene costo_minuto_persona > 0: el laboratorio lo aplica tal cual" in res["avisos"]
-    assert any("Las cifras de costo (COP) suman solo buses" in a for a in res["avisos"])
-    assert settings.costo_minuto_persona == 5.0  # el laboratorio no reescribe la config
-    # Las cifras de costo siguen siendo solo de buses: el costo reportado es la suma de costo de buses por ruta.
-    assert res["solucion"]["costo_total"] == pytest.approx(sum(r["costo_total"] for r in res["solucion"]["rutas"]))
-
-
-def test_costo_minuto_persona_negativo_tambien_se_avisa(monkeypatch):
-    monkeypatch.setattr(settings, "costo_minuto_persona", -1.0)
     avisos = _lab().ejecutar_escenario(_params())["avisos"]
-    assert "El servidor tiene costo_minuto_persona < 0: el laboratorio lo aplica tal cual" in avisos
+    assert len(avisos) == 4
+    assert not any("costo_minuto_persona" in a for a in avisos)
+
+
+# --- costo por minuto-persona por petición (override por contexto, no config) ----------------------
+
+def _params_grandes(**cambios):
+    """Escenario fijo (n_fincas 4, 20 paraderos, 120 personas). Los costos de abajo son los del código anterior al
+    override (HEAD) medidos en este entorno de pruebas (línea recta, tiempo de parada 0, según el conftest). Con la
+    app real (tiempo de parada 1,5 min) los costos son otros: data/baseline_laboratorio_costo_minuto_antes.json."""
+    return _params(**{"n_fincas": 4, "n_paraderos": 20, "n_personas": 120, **cambios})
+
+
+@pytest.mark.parametrize("semilla, agrupar, costo_antes", [
+    (1, False, 615000.0), (1, True, 615000.0), (2, False, 570000.0),
+    (2, True, 570000.0), (7, False, 585000.0), (11, False, 525000.0), (11, True, 465000.0),
+])
+def test_costo_minuto_cero_reproduce_el_costo_de_antes(semilla, agrupar, costo_antes):
+    lab = _lab()
+    por_defecto = lab.ejecutar_escenario(_params_grandes(semilla=semilla, agrupar=agrupar))
+    explicito = lab.ejecutar_escenario(_params_grandes(semilla=semilla, agrupar=agrupar, costo_minuto_persona=0.0))
+    assert por_defecto["solucion"]["costo_total"] == pytest.approx(costo_antes)
+    assert explicito["solucion"] == por_defecto["solucion"]
+    assert explicito["solucion"]["costo_minutos_total"] == 0.0
+
+
+@pytest.mark.parametrize("agrupar", [False, True])
+def test_costo_minutos_es_el_valor_por_la_suma_de_minutos_persona(agrupar):
+    sol = _lab().ejecutar_escenario(_params_grandes(agrupar=agrupar, costo_minuto_persona=50.0))["solucion"]
+    minutos = sum(r["minutos_persona"] for r in sol["rutas"])
+    assert minutos > 0
+    assert sol["costo_minutos_total"] == pytest.approx(50.0 * minutos)
+    for r in sol["rutas"]:
+        assert r["costo_minutos"] == pytest.approx(50.0 * r["minutos_persona"])
+    # costo_total sigue siendo solo buses; el total con minutos suma el término aparte.
+    assert sol["costo_total"] == pytest.approx(sum(r["costo_total"] for r in sol["rutas"]))
+    assert sol["costo_total_con_minutos"] == pytest.approx(sol["costo_total"] + sol["costo_minutos_total"])
+
+
+def test_minutos_persona_de_cada_ruta_son_los_del_evaluador_del_simulador():
+    from app.services.distancia import Metrica
+    from app.services.simulador_rutas import _Evaluador, catalogo_buses, demanda_por_paradero
+
+    lab = _lab()
+    empleados, paradas, tarifas, destinos = lab.escenario_sintetico(7, 4, 20, 120)
+    buses = catalogo_buses(tarifas)
+    dem = demanda_por_paradero(empleados, paradas)
+    sol = lab.ejecutar_escenario(_params_grandes(semilla=7))["solucion"]
+    assert sol["rutas"]
+    for r in sol["rutas"]:
+        assert len(r["fincas"]) == 1  # sin clusters, cada ruta sirve a una finca
+        d = dem[dem["cod_nivel2"] == r["fincas"][0]]
+        coords = {int(p.parada_id): (p.lat, p.lon) for p in d.itertuples()}
+        destino = destinos[r["fincas"][0]]
+        ev = _Evaluador(coords, destino, Metrica(25.0), dict(zip(d["parada_id"], d["personas"])), buses, 0.0)
+        assert r["minutos_persona"] == pytest.approx(ev.minutos_persona(r["paraderos"]), rel=1e-9)
+
+
+def test_override_se_aplica_y_se_restaura_con_contexto(monkeypatch):
+    from app.services import simulador_rutas as sim
+
+    monkeypatch.setattr(settings, "costo_minuto_persona", 7.0)
+    assert sim.costo_minuto_persona_efectivo() == 7.0
+    with sim.costo_minuto_forzado(0.0):  # 0 es un override válido: no cae a la config
+        assert sim.costo_minuto_persona_efectivo() == 0.0
+        with sim.costo_minuto_forzado(3.0):
+            assert sim.costo_minuto_persona_efectivo() == 3.0
+        assert sim.costo_minuto_persona_efectivo() == 0.0
+    assert sim.costo_minuto_persona_efectivo() == 7.0
+    with pytest.raises(RuntimeError):
+        with sim.costo_minuto_forzado(3.0):
+            raise RuntimeError("falla dentro del bloque")
+    assert sim.costo_minuto_persona_efectivo() == 7.0
+
+
+def test_override_no_se_filtra_y_el_laboratorio_no_depende_de_la_config(monkeypatch):
+    from app.services import simulador_rutas as sim
+
+    lab = _lab()
+    monkeypatch.setattr(settings, "costo_minuto_persona", 0.0)
+    limpio = lab.ejecutar_escenario(_params_grandes(agrupar=True))
+    con_override = lab.ejecutar_escenario(_params_grandes(agrupar=True, costo_minuto_persona=80.0))
+    assert con_override["solucion"]["costo_minutos_total"] > 0
+    assert settings.costo_minuto_persona == 0.0
+    assert sim.costo_minuto_persona_efectivo() == 0.0
+    assert lab.ejecutar_escenario(_params_grandes(agrupar=True))["solucion"] == limpio["solucion"]
+
+    monkeypatch.setattr(settings, "costo_minuto_persona", 25.0)  # la config del servidor no cambia el laboratorio
+    assert lab.ejecutar_escenario(_params_grandes(agrupar=True))["solucion"] == limpio["solucion"]
+    assert sim.costo_minuto_persona_efectivo() == 25.0  # y fuera del laboratorio el simulador sigue usando la config
 
 
 def test_el_laboratorio_no_toca_la_base_de_datos(monkeypatch, tmp_path):

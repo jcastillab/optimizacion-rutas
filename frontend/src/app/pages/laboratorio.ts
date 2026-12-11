@@ -1,8 +1,10 @@
-import { Component, DestroyRef, OnInit, computed, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import * as L from 'leaflet';
 import { Subscription } from 'rxjs';
 import { ApiError, ApiService } from '../core/api.service';
 import { LabBarrido, LabParametros, LaboratorioRespuesta, LabFusion, LabSalto, ParametroBarrido } from '../core/models';
+import { CAPAS } from '../shared/mapa-ruta';
 
 /**
  * Rangos copiados a mano de docs/CONTRATO_API.md ("Laboratorio de simulación"). El backend no los expone:
@@ -21,6 +23,8 @@ export const RANGOS = {
   radio_fusion_m: { min: 0, max: 2000 },
   k_nuevos: { min: 0, max: 20, entero: true },
   radio_cobertura_m: { min: 50, max: 2000 },
+  // Copiado a mano de docs/CONTRATO_API.md (laboratorio_costo_minuto_persona_max); actualizar a mano si cambia.
+  costo_minuto_persona: { min: 0, max: 10000 },
 } satisfies Record<string, Rango>;
 export type Clave = keyof typeof RANGOS;
 const CLAVES = Object.keys(RANGOS) as Clave[];
@@ -28,7 +32,7 @@ const CLAVES = Object.keys(RANGOS) as Clave[];
 /** Valores por defecto copiados a mano de docs/CONTRATO_API.md (no vienen del servidor): si cambian allí, actualízalos aquí a mano. */
 export const DEFECTOS: Record<Clave, number> = {
   semilla: 7, n_fincas: 3, n_paraderos: 12, n_personas: 60, velocidad_kmh: 25, tiempo_max_min: 60,
-  radio_cluster_km: 3, max_fincas: 4, radio_fusion_m: 300, k_nuevos: 3, radio_cobertura_m: 300,
+  radio_cluster_km: 3, max_fincas: 4, radio_fusion_m: 300, k_nuevos: 3, radio_cobertura_m: 300, costo_minuto_persona: 0,
 };
 
 const MAX_VALORES_BARRIDO = 12;
@@ -120,6 +124,14 @@ export function textoPorFinca(texto: string): string {
   return partes ? partes.map((p) => `Finca ${p.finca}: ${p.personas}`).join(' · ') : texto;
 }
 
+/**
+ * Costo de minutos-persona a mostrar. El servidor ya da 0 cuando el costo por minuto es 0; esto solo evita mostrar
+ * un valor residual del resultado anterior si el precio usado fue 0.
+ */
+export function costoMinutosMostrado(valor: number, costoMinutoPersona: number): number {
+  return costoMinutoPersona > 0 ? valor : 0;
+}
+
 /** La fusión es experimental: se dice lo que pasó en este escenario, sin atribuir causa. */
 export function veredictoFusion(fu: LabFusion): string {
   if (fu.costo_despues > fu.costo_antes) return 'En esta corrida la fusión no bajó el costo: el costo después es mayor que el antes.';
@@ -194,37 +206,80 @@ export function graficar(puntos: Punto[], o: { etiquetaX: string; etiquetaY: str
   };
 }
 
-/* ---------- Mapa esquemático (sin teselas) ---------- */
-
-const MAPA = { ancho: 640, alto: 480, margen: 36 };
-const MIN_SPAN_DEG = 0.01; // ~1 km: evita escalas infinitas con un solo punto
-
-/** Proyección plana con cos(lat) en la longitud. Mantiene la proporción y centra el conjunto. */
-export function proyector(puntos: { lat: number; lon: number }[], ancho: number, alto: number, margen: number) {
-  const lats = puntos.map((p) => p.lat);
-  const lons = puntos.map((p) => p.lon);
-  const latMax = Math.max(...lats), latMin = Math.min(...lats);
-  const lonMax = Math.max(...lons), lonMin = Math.min(...lons);
-  const kx = Math.cos((((latMax + latMin) / 2) * Math.PI) / 180);
-  const spanX = Math.max((lonMax - lonMin) * kx, MIN_SPAN_DEG);
-  const spanY = Math.max(latMax - latMin, MIN_SPAN_DEG);
-  const escala = Math.min((ancho - 2 * margen) / spanX, (alto - 2 * margen) / spanY);
-  const x0 = (ancho - spanX * escala) / 2;
-  const y0 = (alto - spanY * escala) / 2;
-  return (lat: number, lon: number) => ({ x: x0 + (lon - lonMin) * kx * escala, y: y0 + (latMax - lat) * escala });
-}
+/* ---------- Mapa (Leaflet, mismo fondo que el simulador) ---------- */
 
 export function colorRuta(i: number): string {
   return COLORES[i % COLORES.length];
 }
 
+/** Color de la finca y del último tramo hasta ella (igual que mapa-ruta). */
+const COLOR_FINCA = '#E64393';
+/** Paraderos de las rutas no elegidas cuando se ve una sola: grises y tenues. */
+const ESTILO_TENUE: L.CircleMarkerOptions = { color: '#9aa8a8', weight: 1, fillColor: '#c9d2d2', fillOpacity: 0.6 };
+/** Tramos más cortos que esto (px en pantalla) no llevan flecha: no se distingue el sentido. */
+const MIN_TRAMO_FLECHA_PX = 12;
+
+export type Tramo = [[number, number], [number, number]];
+
+/** Una ruta del escenario: paraderos con coordenadas en orden de recogida, fincas y la polilínea completa. */
+export interface RutaMapa {
+  ruta: number; color: string; coords: [number, number][]; texto: string;
+  paradas: { n: number; id: number; nombre: string; lat: number; lon: number }[];
+  fincas: [number, number][];
+}
+
+/**
+ * Trazos de una ruta: `recogida` son sus paraderos en orden (1→n); `final` es el último paradero seguido de las
+ * fincas (el tramo punteado). Sin paraderos, `final` son solo las fincas.
+ */
+export function trazosDeRuta(ru: RutaMapa): { recogida: [number, number][]; final: [number, number][] } {
+  const recogida = ru.paradas.map((p): [number, number] => [p.lat, p.lon]);
+  const final = recogida.length ? [recogida[recogida.length - 1], ...ru.fincas] : [...ru.fincas];
+  return { recogida, final };
+}
+
+/** Pares consecutivos de una polilínea: cada tramo va de un punto al siguiente. */
+export function tramosDe(puntos: [number, number][]): Tramo[] {
+  return puntos.slice(1).map((p, i): Tramo => [puntos[i], p]);
+}
+
+export function puntoMedio(a: [number, number], b: [number, number]): [number, number] {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+
+/** Una flecha de sentido: en el punto medio de un tramo, girada hacia el siguiente punto. */
+export interface Flecha { punto: [number, number]; grados: number; color: string; }
+
+/**
+ * Flechas de una ruta: una por tramo cuyo largo en pantalla es al menos MIN_TRAMO_FLECHA_PX. `proyectar` es la
+ * proyección de la vista actual (píxeles del contenedor). El ángulo sale de esa proyección (Mercator, conforme), así
+ * que no depende del zoom; el largo sí, por eso el resultado se rehace en cada cambio de zoom.
+ */
+export function flechasDeRuta(ru: RutaMapa, proyectar: (ll: [number, number]) => { x: number; y: number }): Flecha[] {
+  const { recogida, final } = trazosDeRuta(ru);
+  const tramos = [
+    ...tramosDe(recogida).map((t) => ({ t, color: ru.color })),
+    ...tramosDe(final).map((t) => ({ t, color: COLOR_FINCA })),
+  ];
+  const salida: Flecha[] = [];
+  for (const { t: [a, b], color } of tramos) {
+    const pa = proyectar(a), pb = proyectar(b);
+    const dx = pb.x - pa.x, dy = pb.y - pa.y;
+    if (Math.hypot(dx, dy) < MIN_TRAMO_FLECHA_PX) continue;
+    salida.push({ punto: puntoMedio(a, b), grados: (Math.atan2(dy, dx) * 180) / Math.PI, color });
+  }
+  return salida;
+}
+
 export type EstadoParadero = 'ruta' | 'absorbido' | 'sin-servicio' | 'sin-ruta';
-export interface MapaEsquema {
-  ancho: number; alto: number;
-  paraderos: { id: number; x: number; y: number; r: number; estado: EstadoParadero; color: string; texto: string }[];
-  fincas: { cod: number; x: number; y: number; texto: string }[];
-  rutas: { ruta: number; color: string; puntos: string; texto: string }[];
-  propuestas: { n: number; x: number; y: number; texto: string }[];
+/** Coordenadas reales de la API, listas para Leaflet. Las rutas van en línea recta, no por calles. */
+export interface MapaGeo {
+  paraderos: { id: number; lat: number; lon: number; r: number; estado: EstadoParadero; color: string; texto: string }[];
+  fincas: { cod: number; lat: number; lon: number; texto: string }[];
+  rutas: RutaMapa[];
+  propuestas: { n: number; lat: number; lon: number; texto: string }[];
+  /** Todos los puntos dibujados (paraderos, fincas y propuestas): el mapa se encuadra con ellos. */
+  puntos: [number, number][];
 }
 
 const TEXTO_ESTADO: Record<EstadoParadero, string> = {
@@ -232,10 +287,13 @@ const TEXTO_ESTADO: Record<EstadoParadero, string> = {
 };
 
 /** Mapa del escenario: paraderos con radio según personas, rutas en orden de recorrido, fincas y propuestas. */
-export function construirMapa(r: LaboratorioRespuesta): MapaEsquema | null {
-  const puntos = [...r.escenario.paraderos, ...r.escenario.fincas, ...r.nuevos_paraderos.propuestas];
+export function construirMapa(r: LaboratorioRespuesta): MapaGeo | null {
+  const puntos: [number, number][] = [
+    ...r.escenario.paraderos.map((p): [number, number] => [p.lat, p.lon]),
+    ...r.escenario.fincas.map((f): [number, number] => [f.lat, f.lon]),
+    ...r.nuevos_paraderos.propuestas.map((p): [number, number] => [p.lat, p.lon]),
+  ];
   if (!puntos.length) return null;
-  const pr = proyector(puntos, MAPA.ancho, MAPA.alto, MAPA.margen);
   const maxPersonas = Math.max(1, ...r.escenario.paraderos.map((p) => p.personas));
   const rutaDe = new Map<number, number>();
   r.solucion.rutas.forEach((ru, i) => ru.paraderos.forEach((id) => { if (!rutaDe.has(id)) rutaDe.set(id, i); }));
@@ -245,35 +303,75 @@ export function construirMapa(r: LaboratorioRespuesta): MapaEsquema | null {
   const fincaPorCod = new Map(r.escenario.fincas.map((f) => [f.cod_nivel2, f]));
 
   return {
-    ancho: MAPA.ancho, alto: MAPA.alto,
+    puntos,
     paraderos: r.escenario.paraderos.map((p) => {
       const idx = rutaDe.get(p.parada_id);
       const estado: EstadoParadero = absorbidos.has(p.parada_id) ? 'absorbido'
         : sinServicio.has(p.parada_id) ? 'sin-servicio' : idx !== undefined ? 'ruta' : 'sin-ruta';
-      const { x, y } = pr(p.lat, p.lon);
       return {
-        id: p.parada_id, x, y, r: 4 + 10 * Math.sqrt(p.personas / maxPersonas), estado,
+        id: p.parada_id, lat: p.lat, lon: p.lon, r: 4 + 10 * Math.sqrt(p.personas / maxPersonas), estado,
         color: idx !== undefined ? colorRuta(idx) : '#566868',
         texto: `Paradero ${p.nombre}: ${p.personas} personas, ${TEXTO_ESTADO[estado]}`,
       };
     }),
-    fincas: r.escenario.fincas.map((f) => ({ cod: f.cod_nivel2, ...pr(f.lat, f.lon), texto: `Finca ${f.cod_nivel2}` })),
+    fincas: r.escenario.fincas.map((f) => ({ cod: f.cod_nivel2, lat: f.lat, lon: f.lon, texto: `Finca ${f.cod_nivel2}` })),
     rutas: r.solucion.rutas.map((ru, i) => {
-      const coords: (readonly [number, number])[] = [
-        ...ru.paraderos.flatMap((id) => { const p = paraderoPorId.get(id); return p ? [[p.lat, p.lon] as const] : []; }),
-        ...ru.fincas.flatMap((cod) => { const f = fincaPorCod.get(cod); return f ? [[f.lat, f.lon] as const] : []; }),
+      const coords: [number, number][] = [
+        ...ru.paraderos.flatMap((id) => { const p = paraderoPorId.get(id); return p ? [[p.lat, p.lon] as [number, number]] : []; }),
+        ...ru.fincas.flatMap((cod) => { const f = fincaPorCod.get(cod); return f ? [[f.lat, f.lon] as [number, number]] : []; }),
       ];
+      const paradas = ru.paraderos.flatMap((id, k) => {
+        const p = paraderoPorId.get(id);
+        return p ? [{ n: k + 1, id, nombre: p.nombre, lat: p.lat, lon: p.lon }] : [];
+      });
+      const fincasRuta = ru.fincas.flatMap((cod) => { const f = fincaPorCod.get(cod); return f ? [[f.lat, f.lon] as [number, number]] : []; });
       return {
-        ruta: ru.ruta, color: colorRuta(i),
-        puntos: coords.map(([lat, lon]) => { const q = pr(lat, lon); return `${q.x},${q.y}`; }).join(' '),
+        ruta: ru.ruta, color: colorRuta(i), coords,
         texto: `Ruta ${ru.ruta}: finca ${ru.finca}, ${ru.paraderos.length} paraderos, ${fmt(ru.personas)} personas`,
+        paradas, fincas: fincasRuta,
       };
     }),
     propuestas: r.nuevos_paraderos.propuestas.map((p, i) => ({
-      n: i + 1, ...pr(p.lat, p.lon), texto: `Propuesta ${i + 1} (experimental): ${p.personas_nuevas} personas nuevas`,
+      n: i + 1, lat: p.lat, lon: p.lon, texto: `Propuesta ${i + 1} (experimental): ${p.personas_nuevas} personas nuevas`,
     })),
   };
 }
+
+/** Estilo de Leaflet por estado: absorbido punteado y translúcido, sin servicio con borde de error. */
+export function estiloParadero(estado: EstadoParadero, color: string): L.CircleMarkerOptions {
+  switch (estado) {
+    case 'absorbido': return { color: '#566868', weight: 1.5, dashArray: '4 3', fillColor: color, fillOpacity: 0.25 };
+    case 'sin-servicio': return { color: '#b3261e', weight: 3, fillColor: '#ffffff', fillOpacity: 0.7 };
+    default: return { color: '#ffffff', weight: 1.5, fillColor: color, fillOpacity: 0.95 };
+  }
+}
+
+/**
+ * Flecha de sentido: triángulo SVG de 16 px girado con atributo transform (no style=""), así que no depende del CSP.
+ * Relleno del color de la ruta y borde blanco de 2 px: se distingue de la línea y del fondo del mapa.
+ */
+const iconoFlecha = (color: string, grados: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="-8 -8 16 16">`
+  + `<path d="M-6 -5 L6 0 L-6 5 Z" fill="${color}" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" transform="rotate(${grados.toFixed(1)})"/></svg>`;
+/** Panel de Leaflet de las flechas: sobre las líneas y bajo los marcadores (paradas, fincas), que no quedan tapados. */
+const PANEL_FLECHAS = 'flechas';
+const Z_PANEL_FLECHAS = '550';
+
+/** Los iconos de finca y propuesta son SVG con atributos (sin estilos CSS ni style=""), así que no dependen del CSP. */
+const iconoFinca = (cod: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="24" viewBox="0 0 80 24">`
+  + `<rect x="0" y="5" width="14" height="14" fill="#1c2b2b" stroke="#ffffff" stroke-width="2"/>`
+  + `<text x="20" y="16" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#1c2b2b" stroke="#ffffff" stroke-width="3" paint-order="stroke">F${cod}</text></svg>`;
+const iconoPropuesta = (n: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="18" viewBox="0 0 60 18">`
+  + `<polygon points="9,0 18,9 9,18 0,9" fill="#b3226f" stroke="#ffffff" stroke-width="1.5"/>`
+  + `<text x="22" y="13" font-family="system-ui, sans-serif" font-size="12" font-weight="700" fill="#1c2b2b" stroke="#ffffff" stroke-width="3" paint-order="stroke">P${n}</text></svg>`;
+
+/** Los tooltips de Leaflet aceptan HTML: el nombre del paradero se escapa antes de mostrarlo. */
+function escapar(t: string): string {
+  return t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+const MARGEN_MAPA_PX = 32;
+const ZOOM_MAX_MAPA = 15;
+const ZOOM_PUNTO_UNICO = 14;
 
 /** Gráfica SVG: escalonada o de líneas, con ejes y marcas. Sin teselas, sin dependencias. */
 @Component({
@@ -393,6 +491,11 @@ export class LabGrafica {
                 [(ngModel)]="f.tiempo_max_min" [attr.aria-invalid]="errorDe('tiempo_max_min') ? true : null" aria-describedby="e-tiempo_max_min" />
               <small class="error" id="e-tiempo_max_min">{{ errorDe('tiempo_max_min') }}</small>
             </label>
+            <label>Costo por minuto-persona (COP/min)
+              <input type="number" name="costo_minuto_persona" step="any" [attr.min]="rangos.costo_minuto_persona.min" [attr.max]="rangos.costo_minuto_persona.max"
+                [(ngModel)]="f.costo_minuto_persona" [attr.aria-invalid]="errorDe('costo_minuto_persona') ? true : null" aria-describedby="e-costo_minuto_persona" />
+              <small class="error" id="e-costo_minuto_persona">{{ errorDe('costo_minuto_persona') }}</small>
+            </label>
           </div>
         </fieldset>
 
@@ -477,46 +580,42 @@ export class LabGrafica {
         <dl class="kpis">
           <div><dt>Rutas</dt><dd>{{ r.solucion.rutas.length }}</dd></div>
           <div><dt>Buses</dt><dd>{{ r.solucion.buses }}</dd></div>
-          <div><dt>Costo total (COP)</dt><dd>{{ fmt(r.solucion.costo_total) }}</dd></div>
+          <div><dt>Costo de buses (COP)</dt><dd>{{ fmt(r.solucion.costo_total) }}</dd></div>
+          <div><dt>Costo de minutos-persona (COP)</dt><dd>{{ fmt(costoMinutos(r.solucion.costo_minutos_total)) }}</dd></div>
+          <div><dt>Costo total con minutos (COP)</dt><dd>{{ fmt(r.solucion.costo_total_con_minutos) }}</dd></div>
           <div><dt>Personas atendidas</dt><dd>{{ r.solucion.personas_servidas }}</dd></div>
           <div><dt>Personas sin servicio</dt><dd>{{ r.solucion.personas_sin_servicio }}</dd></div>
         </dl>
+        <p class="nota">El costo por minuto-persona influye en qué rutas se eligen, así que el costo de buses puede cambiar al
+          variar ese valor. Por eso se muestra aparte: «Costo de buses» no incluye los minutos-persona.</p>
 
-        <h3>Mapa esquemático <span class="etiqueta sintetico">Sintético</span></h3>
-        @if (mapa(); as m) {
-          <svg class="mapa" [attr.viewBox]="'0 0 ' + m.ancho + ' ' + m.alto" role="img"
-            aria-label="Mapa esquemático del escenario sintético: paraderos, rutas, fincas y propuestas. La lista debajo describe cada color.">
-            <rect class="fondo" x="0" y="0" [attr.width]="m.ancho" [attr.height]="m.alto" />
-            @for (ru of m.rutas; track ru.ruta) {
-              <polyline [attr.points]="ru.puntos" [attr.stroke]="ru.color" fill="none" stroke-width="2.5" stroke-linejoin="round" stroke-dasharray="none">
-                <title>{{ ru.texto }}</title>
-              </polyline>
-            }
-            @for (p of m.paraderos; track p.id) {
-              <g role="img" [attr.aria-label]="p.texto">
-                <circle [attr.cx]="p.x" [attr.cy]="p.y" [attr.r]="p.r"
-                  [attr.fill]="p.estado === 'sin-servicio' ? 'none' : p.color"
-                  [attr.stroke]="p.estado === 'sin-servicio' ? 'var(--error)' : '#ffffff'"
-                  [attr.stroke-width]="p.estado === 'sin-servicio' ? 2 : 1.5"
-                  [class.absorbido]="p.estado === 'absorbido'" />
-                <title>{{ p.texto }}</title>
-              </g>
-            }
-            @for (f of m.fincas; track f.cod) {
-              <g role="img" [attr.aria-label]="f.texto">
-                <rect [attr.x]="f.x - 7" [attr.y]="f.y - 7" width="14" height="14" fill="#1c2b2b" stroke="#ffffff" stroke-width="2" />
-                <text class="etiqueta-mapa" [attr.x]="f.x + 10" [attr.y]="f.y + 4">F{{ f.cod }}</text>
-              </g>
-            }
-            @for (q of m.propuestas; track q.n) {
-              <g role="img" [attr.aria-label]="q.texto">
-                <polygon [attr.points]="(q.x) + ',' + (q.y - 9) + ' ' + (q.x + 9) + ',' + q.y + ' ' + q.x + ',' + (q.y + 9) + ' ' + (q.x - 9) + ',' + q.y"
-                  fill="#b3226f" stroke="#ffffff" stroke-width="1.5" />
-                <text class="etiqueta-mapa" [attr.x]="q.x + 11" [attr.y]="q.y - 6">P{{ q.n }}</text>
-              </g>
-            }
-          </svg>
+        <h3>Mapa <span class="etiqueta sintetico">Sintético</span></h3>
+        <p class="nota">Escenario sintético y aleatorio (la semilla solo lo hace repetible): no son datos reales. Cada ruta recoge en el
+          orden de recogida hacia su finca que entrega el simulador. Las rutas son líneas rectas entre paraderos y hasta la finca,
+          no el recorrido por calles. Cambia el fondo (terreno, satélite, calles) con el control de la esquina del mapa.</p>
+        @if (mapaGeo(); as m) {
+          <p>
+            <label>Ruta en el mapa
+              <select name="rutaMapa" (change)="elegirRuta($event)">
+                <option value="todas" [selected]="seleccion() === 'todas'">Todas</option>
+                @for (ru of m.rutas; track ru.ruta) {
+                  <option [value]="ru.ruta" [selected]="seleccion() === ru.ruta">{{ ru.texto }}</option>
+                }
+              </select>
+            </label>
+          </p>
+        }
+        <div #lienzo class="mapa-lab" role="img"
+          aria-label="Mapa del escenario sintético con paraderos, rutas, fincas y propuestas sobre un fondo de mapa. Con una ruta elegida, sus paraderos van numerados en orden de recogida. La lista debajo describe cada color."
+          [hidden]="!mapaGeo()"></div>
+        @if (mapaGeo(); as m) {
           <ul class="leyenda">
+            @if (seleccion() === 'todas') {
+              <li>Todas las rutas a la vez: cada color es una ruta. Elige una ruta para ver su orden de recogida.</li>
+            } @else {
+              <li>Línea continua: recogida en orden 1→n; punteada: último tramo a la finca</li>
+              <li>Flechas: sentido de recorrido de la ruta elegida. Paraderos numerados según el orden de recogida.</li>
+            }
             @for (ru of m.rutas; track ru.ruta) {
               <li><span class="swatch" [style.background]="ru.color" aria-hidden="true"></span>{{ ru.texto }}</li>
             }
@@ -589,7 +688,8 @@ export class LabGrafica {
               <caption class="solo-lector">Rutas de la solución</caption>
               <thead><tr><th scope="col">Ruta</th><th scope="col">Finca</th><th scope="col">Paraderos (orden de recorrido)</th>
                 <th scope="col">Personas</th><th scope="col">Por finca</th><th scope="col">Bus</th><th scope="col">Buses</th>
-                <th scope="col">Costo (COP)</th><th scope="col">Minutos máx.</th><th scope="col">Km</th></tr></thead>
+                <th scope="col">Costo buses (COP)</th><th scope="col">Minutos máx.</th><th scope="col">Minutos-persona</th>
+                <th scope="col">Costo minutos (COP)</th><th scope="col">Km</th></tr></thead>
               <tbody>
                 @for (ru of r.solucion.rutas; track ru.ruta) {
                   <tr>
@@ -597,7 +697,8 @@ export class LabGrafica {
                     <td>@for (id of ru.paraderos; track $index) { {{ nombreParadero(id) }}@if (!$last) { → } }</td>
                     <td>{{ ru.personas }}</td><td>{{ textoPorFinca(ru.personas_por_finca) }}</td>
                     <td>{{ ru.tipo_bus }} ({{ ru.capacidad }})</td><td>{{ ru.buses }}</td>
-                    <td>{{ fmt(ru.costo_total) }}</td><td>{{ fmt(ru.minutos_max, 1) }}</td><td>{{ fmt(ru.km, 1) }}</td>
+                    <td>{{ fmt(ru.costo_total) }}</td><td>{{ fmt(ru.minutos_max, 1) }}</td><td>{{ fmt(ru.minutos_persona, 1) }}</td>
+                    <td>{{ fmt(costoMinutos(ru.costo_minutos)) }}</td><td>{{ fmt(ru.km, 1) }}</td>
                   </tr>
                 }
               </tbody>
@@ -700,10 +801,7 @@ export class LabGrafica {
     .controles fieldset { border: 1px solid var(--borde); border-radius: 8px; margin: 0 0 .75rem; padding: .6rem .8rem; }
     .controles legend { font-weight: 600; padding: 0 .3rem; }
     .controles .filtros { margin-bottom: 0; }
-    .mapa { width: 100%; height: auto; border: 1px solid var(--borde); border-radius: 8px; }
-    .mapa .fondo { fill: var(--superficie); }
-    .mapa .etiqueta-mapa { font: 12px system-ui, sans-serif; fill: var(--texto); }
-    .mapa .absorbido { fill-opacity: .3; stroke-dasharray: 4 3; stroke: var(--suave); }
+    .mapa-lab { width: 100%; height: 28rem; border: 1px solid var(--borde); border-radius: 8px; margin-bottom: .6rem; }
     .leyenda { display: flex; flex-wrap: wrap; gap: .4rem 1rem; list-style: none; padding: 0; font-size: .9rem; }
     .swatch { display: inline-block; width: .9rem; height: .9rem; border-radius: 50%; vertical-align: middle; margin-right: .3rem; border: 1px solid var(--texto); }
     .graficas { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1rem; }
@@ -730,11 +828,30 @@ export class Laboratorio implements OnInit {
   readonly cargando = signal(false);
   readonly error = signal('');
   readonly errores = signal<Record<string, string>>({});
+  /** Costo por minuto-persona con el que se calculó el resultado que se muestra (no el valor del formulario). */
+  readonly costoMinutoUsado = signal(0);
 
-  readonly mapa = computed(() => {
+  readonly mapaGeo = computed(() => {
     const r = this.resultado();
     return r ? construirMapa(r) : null;
   });
+  /** Ruta elegida en el mapa (su número) o 'todas'. Sin elegir, se muestra la primera. */
+  private readonly elegida = signal<number | 'todas' | null>(null);
+  readonly seleccion = computed<number | 'todas' | null>(() => {
+    const m = this.mapaGeo();
+    if (!m || !m.rutas.length) return null;
+    const e = this.elegida();
+    if (e === 'todas') return 'todas';
+    return m.rutas.some((r) => r.ruta === e) ? e : m.rutas[0].ruta;
+  });
+  private lienzo = viewChild<ElementRef<HTMLDivElement>>('lienzo');
+  private readonly injector = inject(Injector);
+  /** Un solo mapa por componente: se reutiliza entre resultados y se quita al destruir o si cambia su contenedor. */
+  private leaflet: L.Map | null = null;
+  private capasMapa: L.LayerGroup | null = null;
+  /** Ruta elegida cuyas flechas están dibujadas (null si se ven todas) y su capa de flechas. */
+  private rutaFlechas: RutaMapa | null = null;
+  private flechas: L.LayerGroup | null = null;
 
   readonly paraderoPorId = computed(() => new Map((this.resultado()?.escenario.paraderos ?? []).map((p) => [p.parada_id, p])));
 
@@ -761,7 +878,107 @@ export class Laboratorio implements OnInit {
     this.destruir.onDestroy(() => {
       clearTimeout(this.temporizador);
       this.sub?.unsubscribe();
+      this.quitarMapa();
     });
+    effect(() => {
+      const g = this.mapaGeo(), sel = this.seleccion();
+      if (!g) return;
+      // Después del render: el contenedor deja de estar [hidden] en esta misma pasada. Pintarlo antes lo mide con
+      // tamaño 0 y el encuadre (zoom) sale mal.
+      afterNextRender(() => {
+        const el = this.lienzo()?.nativeElement;
+        if (el) this.pintar(el, g, sel);
+      }, { injector: this.injector });
+    });
+  }
+
+  private crearMapa(el: HTMLElement): L.Map {
+    const capas = CAPAS.map((c) => L.tileLayer(c.url, c.opciones));
+    const m = L.map(el, { layers: [capas[0]], zoomControl: true });
+    L.control.layers(Object.fromEntries(CAPAS.map((c, i) => [c.nombre, capas[i]])), {}, { collapsed: true }).addTo(m);
+    L.control.scale({ imperial: false }).addTo(m);
+    m.createPane(PANEL_FLECHAS).style.zIndex = Z_PANEL_FLECHAS;
+    // El tamaño en pantalla de un tramo cambia con el zoom: las flechas se rehacen con la vista que se ve.
+    m.on('zoomend', () => this.dibujarFlechas());
+    return m;
+  }
+
+  private pintar(el: HTMLElement, g: MapaGeo, sel: number | 'todas' | null) {
+    if (this.leaflet && this.leaflet.getContainer() !== el) this.quitarMapa();
+    this.leaflet ??= this.crearMapa(el);
+    const mapa = this.leaflet;
+    mapa.invalidateSize();  // antes de encuadrar: el tamaño del contenedor define el zoom
+    this.capasMapa?.remove();
+    const grupo = (this.capasMapa = L.layerGroup().addTo(mapa));
+    const unaRuta = sel !== null && sel !== 'todas' ? g.rutas.find((r) => r.ruta === sel) ?? null : null;
+    const idsRuta = new Set(unaRuta?.paradas.map((p) => p.id));
+    // Primero las rutas, para que los marcadores queden encima.
+    if (unaRuta) {
+      // Una sola ruta: recogida en línea continua de color fuerte y último tramo punteado hacia la finca.
+      const { recogida, final } = trazosDeRuta(unaRuta);
+      if (recogida.length > 1) {
+        L.polyline(recogida, { color: unaRuta.color, weight: 5, opacity: 0.9 }).bindTooltip(escapar(unaRuta.texto), { sticky: true }).addTo(grupo);
+      }
+      if (final.length > 1) L.polyline(final, { color: COLOR_FINCA, weight: 3, dashArray: '10 8' }).addTo(grupo);
+    } else {
+      for (const ru of g.rutas) {
+        L.polyline(ru.coords, { color: ru.color, weight: 3, opacity: 0.85 }).bindTooltip(escapar(ru.texto), { sticky: true }).addTo(grupo);
+      }
+    }
+    for (const p of g.paraderos) {
+      if (idsRuta.has(p.id)) continue;  // los de la ruta elegida se dibujan numerados, abajo
+      // Con una ruta elegida, el resto queda tenue (sin línea); el sin servicio conserva su borde de error.
+      const estilo = !unaRuta || p.estado === 'sin-servicio' ? estiloParadero(p.estado, p.color) : ESTILO_TENUE;
+      L.circleMarker([p.lat, p.lon], { radius: p.r, ...estilo }).bindTooltip(escapar(p.texto)).addTo(grupo);
+    }
+    if (unaRuta) {
+      for (const p of unaRuta.paradas) {
+        L.marker([p.lat, p.lon], {
+          icon: L.divIcon({ className: '', html: `<span class="marca-parada">${p.n}</span>`, iconSize: [28, 28], iconAnchor: [14, 14] }),
+          title: `${p.n}. ${p.nombre}`, alt: `Paradero ${p.n}`,
+        }).bindTooltip(escapar(`${p.n}. ${p.nombre}`), { direction: 'top', offset: [0, -12] }).addTo(grupo);
+      }
+    }
+    for (const f of g.fincas) {
+      L.marker([f.lat, f.lon], { icon: L.divIcon({ className: '', html: iconoFinca(f.cod), iconSize: [80, 24], iconAnchor: [7, 12] }) })
+        .bindTooltip(escapar(f.texto), { direction: 'top', offset: [0, -10] }).addTo(grupo);
+    }
+    for (const q of g.propuestas) {
+      L.marker([q.lat, q.lon], { icon: L.divIcon({ className: '', html: iconoPropuesta(q.n), iconSize: [60, 18], iconAnchor: [9, 9] }) })
+        .bindTooltip(escapar(q.texto), { direction: 'top', offset: [0, -10] }).addTo(grupo);
+    }
+    // Con una ruta elegida, el encuadre es el de esa ruta; si no tiene coordenadas, el de todo el escenario.
+    const puntosVista = unaRuta?.coords.length ? unaRuta.coords : g.puntos;
+    if (puntosVista.length === 1) mapa.setView(puntosVista[0], ZOOM_PUNTO_UNICO);
+    else if (puntosVista.length) mapa.fitBounds(L.latLngBounds(puntosVista), { padding: [MARGEN_MAPA_PX, MARGEN_MAPA_PX], maxZoom: ZOOM_MAX_MAPA });
+    this.rutaFlechas = unaRuta;
+    this.dibujarFlechas();
+  }
+
+  /**
+   * Flechas de la ruta elegida con la vista actual (ver flechasDeRuta). Se llama al pintar y en cada zoomend; si el
+   * mapa aún anima el encuadre, el zoomend final corrige las flechas.
+   */
+  private dibujarFlechas() {
+    this.flechas?.remove();
+    this.flechas = null;
+    const mapa = this.leaflet, ru = this.rutaFlechas;
+    if (!mapa || !ru) return;
+    const grupo = (this.flechas = L.layerGroup().addTo(mapa));
+    for (const f of flechasDeRuta(ru, (ll) => mapa.latLngToContainerPoint(ll))) {
+      L.marker(f.punto, {
+        icon: L.divIcon({ className: '', html: iconoFlecha(f.color, f.grados), iconSize: [16, 16], iconAnchor: [8, 8] }),
+        interactive: false, keyboard: false, pane: PANEL_FLECHAS,
+      }).addTo(grupo);
+    }
+  }
+
+  private quitarMapa() {
+    this.leaflet?.remove();  // quita también sus capas y controles
+    this.leaflet = null;
+    this.capasMapa = null;
+    this.flechas = null;
+    this.rutaFlechas = null;
   }
 
   ngOnInit() {
@@ -785,9 +1002,11 @@ export class Laboratorio implements OnInit {
     this.sub?.unsubscribe();
     this.cargando.set(true);
     this.error.set('');
+    const costoMinuto = cuerpo.costo_minuto_persona ?? 0;
     this.sub = this.api.post<LaboratorioRespuesta>('/laboratorio/ejecutar', cuerpo).subscribe({
       next: (r) => {
         this.resultado.set(r);
+        this.costoMinutoUsado.set(costoMinuto);
         this.cargando.set(false);
       },
       error: (e: ApiError) => {
@@ -796,6 +1015,17 @@ export class Laboratorio implements OnInit {
         this.error.set(e.message);
       },
     });
+  }
+
+  /** Valor del select: 'todas' o el número de la ruta. */
+  elegirRuta(e: Event) {
+    const v = (e.target as HTMLSelectElement).value;
+    this.elegida.set(v === 'todas' ? 'todas' : Number(v));
+  }
+
+  /** Minutos-persona en COP para mostrar, según el costo por minuto con el que se calculó el resultado. */
+  costoMinutos(valor: number): number {
+    return costoMinutosMostrado(valor, this.costoMinutoUsado());
   }
 
   errorDe(clave: string): string {
